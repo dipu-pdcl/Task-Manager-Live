@@ -12,6 +12,7 @@ const PERIODS = [
   { key: 'quarter', label: 'This Quarter' },
   { key: 'year', label: 'This Year' },
   { key: 'all', label: 'All Time' },
+  { key: 'custom', label: 'Custom Range' },
 ];
 
 interface KpiRuleBreakdown {
@@ -91,6 +92,8 @@ export default function KpiDashboard() {
   const { user, hasPermission } = useAuth();
   const toast = useToast();
   const [period, setPeriod] = useState('month');
+  const [customFrom, setCustomFrom] = useState('');
+  const [customTo, setCustomTo] = useState('');
   const [data, setData] = useState<KpiDashboardResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [myKpi, setMyKpi] = useState<MyKpiResponse['kpi'] | null>(null);
@@ -141,7 +144,7 @@ export default function KpiDashboard() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const res = await api.get<KpiDashboardResponse>('/kpi/dashboard', { period });
+      const params: any = { period }; if (period === 'custom' && customFrom && customTo) { params.from = customFrom; params.to = customTo; } const res = await api.get<KpiDashboardResponse>('/kpi/dashboard', params);
       setData(res);
     } catch (e: any) {
       toast(e.message, 'error');
@@ -153,7 +156,7 @@ export default function KpiDashboard() {
   const loadMyKpi = async () => {
     setMyLoading(true);
     try {
-      const res = await api.get<MyKpiResponse>('/kpi/me', { period });
+      const params2: any = { period }; if (period === 'custom' && customFrom && customTo) { params2.from = customFrom; params2.to = customTo; } const res = await api.get<MyKpiResponse>('/kpi/me', params2);
       setMyKpi(res.kpi);
     } catch (e: any) {
       console.error('Failed to load my KPI:', e);
@@ -165,7 +168,7 @@ export default function KpiDashboard() {
   useEffect(() => {
     loadData();
     loadMyKpi();
-  }, [period]);
+  }, [period, customFrom, customTo]);
 
   const handleExport = async () => {
     if (!data) return;
@@ -215,7 +218,7 @@ export default function KpiDashboard() {
           </h1>
           <p className="text-sm text-ink2 mt-0.5">Real-time performance metrics calculated from task completions</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <select
             className="input !w-auto"
             value={period}
@@ -224,6 +227,14 @@ export default function KpiDashboard() {
           >
             {PERIODS.map(p => <option key={p.key} value={p.key}>{p.label}</option>)}
           </select>
+          {period === 'custom' && (
+            <>
+              <input type="date" className="input !w-auto" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} disabled={loading} />
+              <span className="text-ink3">to</span>
+              <input type="date" className="input !w-auto" value={customTo} onChange={(e) => setCustomTo(e.target.value)} disabled={loading} />
+              <button className="btn btn-outline btn-sm" onClick={() => { setCustomFrom(''); setCustomTo(''); setPeriod('month'); }} disabled={loading}>Reset</button>
+            </>
+          )}
           <button
             className="btn btn-outline btn-sm"
             onClick={loadData}

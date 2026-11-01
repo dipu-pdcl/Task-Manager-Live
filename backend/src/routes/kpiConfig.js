@@ -3,7 +3,7 @@ import { db } from '../db.js';
 import { requireAuth, requirePermission } from '../middleware.js';
 import { audit } from '../middleware.js';
 import { invalidateKpiConfigCache, invalidateTaskKpiCache } from '../services/kpiEngine.js';
-import { calculateAllUsersKpiForPeriod, calculateUserKpiForPeriod } from '../services/kpiEngine.js';
+import { calculateAllUsersKpi, calculateUserKpi } from '../services/kpiEngine.js';
 import { dateRangeFromKey } from '../utils.js';
 
 const router = Router();
@@ -89,15 +89,15 @@ router.post('/config/reset', requirePermission('kpi.manage'), (req, res) => {
 
 router.get('/dashboard', requirePermission('kpi.view', 'kpi.manage'), (req, res) => {
   const period = req.query.period || 'month';
-  const range = dateRangeFromKey(period);
-  const users = calculateAllUsersKpiForPeriod(period);
+  const range = dateRangeFromKey(period, period === 'custom' ? { from: req.query.from, to: req.query.to } : null);
+  const users = calculateAllUsersKpi(range.start, range.end);
   res.json({ period, range, users });
 });
 
 router.get('/me', (req, res) => {
   const period = req.query.period || 'month';
-  const range = dateRangeFromKey(period);
-  const kpi = calculateUserKpiForPeriod(req.user.id, period);
+  const range = dateRangeFromKey(period, period === 'custom' ? { from: req.query.from, to: req.query.to } : null);
+  const kpi = calculateUserKpi(req.user.id, range.start, range.end);
   res.json({ period, range, kpi });
 });
 
