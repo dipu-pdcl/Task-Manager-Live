@@ -201,7 +201,7 @@ export function calculateUserKpi(userId, fromDate, toDate) {
     FROM daily_task_awards a
     JOIN daily_tasks dt ON dt.id = a.task_id
     WHERE a.user_id = ?
-      AND dt.task_date >= ? AND dt.task_date <= ?
+      AND dt.task_date >= date(?) AND dt.task_date <= date(?)
   `).all(userId, fromDate, toDate);
 
   if (dailyAwards.length > 0) {
