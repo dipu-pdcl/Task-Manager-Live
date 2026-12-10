@@ -3,7 +3,7 @@ import { db } from '../db.js';
 import { requireAuth, requirePermission } from '../middleware.js';
 import { audit } from '../middleware.js';
 import { invalidateKpiConfigCache, invalidateTaskKpiCache } from '../services/kpiEngine.js';
-import { calculateAllUsersKpi, calculateUserKpi } from '../services/kpiEngine.js';
+import { calculateAllUsersKpi } from '../services/kpiEngine.js';
 import { dateRangeFromKey } from '../utils.js';
 
 const router = Router();
@@ -97,7 +97,26 @@ router.get('/dashboard', requirePermission('kpi.view', 'kpi.manage'), (req, res)
 router.get('/me', (req, res) => {
   const period = req.query.period || 'month';
   const range = dateRangeFromKey(period, period === 'custom' ? { from: req.query.from, to: req.query.to } : null);
-  const kpi = calculateUserKpi(req.user.id, range.start, range.end);
+  // Single pass: the ranked leaderboard already contains every user's KPI plus
+  // their rank, so look up the current user from it instead of recomputing.
+  const ranked = calculateAllUsersKpi(range.start, range.end);
+  const me = ranked.find((u) => u.id === req.user.id) || {};
+  const kpi = {
+    totalPoints: me.kpiTotal ?? 0,
+    points: me.kpiTotal ?? 0,
+    score: me.kpiTotal ?? 0,
+    rank: me.kpiRank ?? null,
+    totalUsers: ranked.length,
+    completed: me.completed ?? 0,
+    onTime: me.onTime ?? 0,
+    completionRate: me.completionRate ?? 0,
+    overdue: me.overdueCount ?? 0,
+    overdueCount: me.overdueCount ?? 0,
+    penalties: me.penalties ?? 0,
+    avgHours: me.avgCompletionHours ?? 0,
+    breakdown: me.kpiBreakdown ?? {},
+  };
+
   res.json({ period, range, kpi });
 });
 

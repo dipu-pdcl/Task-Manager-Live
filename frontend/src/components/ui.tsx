@@ -143,12 +143,12 @@ export function Modal({ open, onClose, title, children, footer, width = 560 }: {
       {/* Flex column with the body as the only scroller, so the title and the
           action buttons stay reachable on a short screen. dvh tracks the
           mobile browser chrome, which vh does not. */}
-      <div className="card anim-pop w-full flex flex-col" style={{ maxWidth: width, maxHeight: '90dvh', overflow: 'hidden' }}>
+      <div className="card anim-pop w-full flex flex-col" style={{ maxWidth: width, maxHeight: 'min(90vh, 90dvh)', overflow: 'hidden' }}>
         <div className="flex items-center justify-between px-5 py-4 border-b border-line shrink-0 bg-card z-10" style={{ background: 'rgb(var(--card))' }}>
           <h3 className="font-bold text-base">{title}</h3>
           <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-card2 text-ink2"><X size={18} /></button>
         </div>
-        <div className="px-5 py-4 overflow-y-auto flex-1 min-h-0 overscroll-contain">{children}</div>
+        <div className="px-5 py-4 overflow-y-auto overflow-touch flex-1 min-h-0 overscroll-contain">{children}</div>
         {footer && <div className="px-5 py-4 border-t border-line flex justify-end gap-2 shrink-0 flex-wrap">{footer}</div>}
       </div>
     </div>,
@@ -175,8 +175,8 @@ export function Dropdown({ trigger, children, align = 'right', width = 200 }: {
           hanging off the right edge, and max-h keeps a long menu on screen. */}
       {open && (
         <div
-          className="card anim-pop absolute z-40 mt-1.5 p-1.5 overflow-y-auto overscroll-contain"
-          style={{ [align]: 0, width: `min(${width}px, calc(100vw - 2rem))`, maxHeight: 'min(60vh, 28rem)', background: 'rgb(var(--card))' }}
+          className="card anim-pop absolute z-40 mt-1.5 p-1.5 overflow-y-auto overflow-touch overscroll-contain"
+          style={{ [align]: 0, width: `min(${width}px, calc(100vw - 2rem))`, maxHeight: 'min(60vh, 60dvh, 28rem)', background: 'rgb(var(--card))' }}
         >
           {typeof children === 'function' ? children(() => setOpen(false)) : children}
         </div>

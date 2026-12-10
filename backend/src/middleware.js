@@ -6,25 +6,30 @@ import { ALL_PERMISSION_IDS, DEFAULT_ROLE_GROUPS, SUPER_ADMIN_ONLY_PERMISSIONS }
 import { parseWeekendDays } from './utils.js';
 
 function getPersistentJwtSecret() {
-  if (process.env.JWT_SECRET && process.env.JWT_SECRET.trim()) {
-    return process.env.JWT_SECRET.trim();
-  }
+  // Database is the canonical source; env var is only a fallback for backwards
+  // compatibility. This lets the JWT key be rotated at runtime without a restart.
   try {
     const row = db.prepare("SELECT value FROM settings WHERE key = 'jwt_secret'").get();
     if (row && row.value && row.value.trim()) {
       return row.value.trim();
     }
-    const newSecret = crypto.randomBytes(48).toString('hex');
-    db.prepare("INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES ('jwt_secret', ?, datetime('now','+6 hours'))").run(newSecret);
-    return newSecret;
-  } catch {
-    const fallback = crypto.randomBytes(48).toString('hex');
-    console.error('[SECURITY] JWT secret not found in env or DB — generated ephemeral secret. Set JWT_SECRET or the settings.jwt_secret row. Tokens will be invalidated on restart.');
-    return fallback;
+  } catch { /* fall through to env */ }
+  if (process.env.JWT_SECRET && process.env.JWT_SECRET.trim()) {
+    return process.env.JWT_SECRET.trim();
   }
+  const newSecret = crypto.randomBytes(48).toString('hex');
+  try {
+    db.prepare("INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES ('jwt_secret', ?, datetime('now','+6 hours'))").run(newSecret);
+  } catch { /* best effort */ }
+  return newSecret;
 }
 
-const JWT_SECRET = getPersistentJwtSecret();
+let JWT_SECRET = getPersistentJwtSecret();
+
+export function refreshJwtSecret() {
+  JWT_SECRET = getPersistentJwtSecret();
+  return JWT_SECRET;
+}
 
 export function signToken(user) {
   return jwt.sign(

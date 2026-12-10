@@ -36,13 +36,10 @@ function loadEnv() {
   if (!process.env.JWT_SECRET) {
     const secret = crypto.randomBytes(32).toString('hex');
     process.env.JWT_SECRET = secret;
-    const alreadySet = lines.some((l) => l.trim().startsWith('JWT_SECRET='));
-    if (!alreadySet) {
-      if (lines.length && lines[lines.length - 1].trim() !== '') lines.push('');
-      lines.push(`# Generated automatically on first start. Keep this file secret and back it up.`);
-      lines.push(`JWT_SECRET=${secret}`);
-      try { fs.writeFileSync(ENV_PATH, lines.join('\n') + '\n'); } catch { /* best effort */ }
-    }
+    // JWT_SECRET is intentionally NOT persisted to .env. It is stored in the
+    // database (settings.jwt_secret) by middleware.js and rotated via
+    // POST /api/admin/secrets/jwt-secret. Keeping it out of .env avoids
+    // committing secrets to disk.
   }
 }
 

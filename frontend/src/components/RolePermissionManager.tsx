@@ -425,8 +425,8 @@ export default function RolePermissionManager() {
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {filteredGroups.map((group) => {
-                const isFullAccess = group.slug === 'super_admin' || group.permissions.includes('*');
-                const permCount = isFullAccess ? allPermIds.length : group.permissions.length;
+                const isFullAccess = group.slug === 'super_admin' || (Array.isArray(group.permissions) && group.permissions.includes('*'));
+                const permCount = isFullAccess ? allPermIds.length : (Array.isArray(group.permissions) ? group.permissions.length : 0);
                 const isDefault = group.id === defaultGroupId;
 
                 return (
@@ -522,12 +522,12 @@ export default function RolePermissionManager() {
                         ) : group.permissions.length === 0 ? (
                           <span className="text-[11px] text-ink3 italic">No permissions assigned</span>
                         ) : (
-                          group.permissions.slice(0, 5).map((p) => (
+                          group.permissions.slice(0, 5).map((p: any) => (
                             <span
-                              key={p}
+                              key={typeof p === 'string' ? p : p.id}
                               className="px-2 py-0.5 rounded-md text-[10px] font-mono bg-card2 border border-line text-ink2"
                             >
-                              {p}
+                              {typeof p === 'string' ? p : p.name || String(p)}
                             </span>
                           ))
                         )}
@@ -597,7 +597,7 @@ export default function RolePermissionManager() {
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 mt-3">
-                  {mod.permissions.map((p) => (
+                  {(mod.permissions || []).map((p) => (
                     <div
                       key={p.id}
                       className="p-2.5 rounded-lg bg-card2/50 border border-line/60 hover:border-line flex flex-col justify-between"
@@ -787,7 +787,7 @@ export default function RolePermissionManager() {
                           )}
                         </button>
                         <span className="font-bold text-xs text-ink">{mod.name}</span>
-                        <span className="text-[11px] text-ink3">({mod.description})</span>
+                        <span className="text-[11px] text-ink3">({mod.description || ''})</span>
                       </div>
 
                       <span className="text-[10px] text-ink3 font-medium">
@@ -822,15 +822,15 @@ export default function RolePermissionManager() {
                             />
                             <div className="flex-1 min-w-0">
                               <div className="flex items-center justify-between gap-1">
-                                <div className="font-semibold truncate text-[11px]">{p.name}</div>
+                                <div className="font-semibold truncate text-[11px]">{p.name || ''}</div>
                                 {isSuperOnly && (
                                   <span className="text-[9px] font-bold text-purple-600 bg-purple-500/10 px-1 py-0.2 rounded border border-purple-500/20 shrink-0">
                                     Super Admin
                                   </span>
                                 )}
                               </div>
-                              <div className="text-[10px] text-ink3 line-clamp-1">{p.description}</div>
-                              <div className="text-[9px] font-mono text-ink3 opacity-70 mt-0.5">{p.id}</div>
+                              <div className="text-[10px] text-ink3 line-clamp-1">{p.description || ''}</div>
+                              <div className="text-[9px] font-mono text-ink3 opacity-70 mt-0.5">{String(p.id)}</div>
                             </div>
                           </label>
                         );

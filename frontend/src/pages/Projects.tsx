@@ -207,7 +207,7 @@ function ProjectCard({ project, onEdit, canManage }: { project: Project; onEdit:
       {project.description && (
         <p className="text-xs text-ink3 line-clamp-2 mb-3">{project.description}</p>
       )}
-      <div className="flex items-center gap-2 mb-3 text-xs">
+      <div className="flex flex-wrap items-center gap-2 mb-3 text-xs">
         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md font-semibold" style={{ background: `${PRIORITY_COLORS[project.priority] || '#3b82f6'}15`, color: PRIORITY_COLORS[project.priority] || '#3b82f6' }}>
           <AlertCircle size={10} /> {(project.priority || 'medium').toUpperCase()}
         </span>
@@ -221,6 +221,10 @@ function ProjectCard({ project, onEdit, canManage }: { project: Project; onEdit:
             ৳{project.budget.toLocaleString()}
           </span>
         )}
+      </div>
+      <div className="flex items-center gap-1.5 mb-3 text-xs text-ink2">
+        <span className="text-ink3">Owner:</span>
+        <span className="font-semibold text-ink truncate">{project.creator?.name || 'Unknown'}</span>
       </div>
 
       <div className="space-y-1.5">
@@ -249,9 +253,6 @@ function ProjectCard({ project, onEdit, canManage }: { project: Project; onEdit:
       <div className="flex items-center justify-between mt-3 pt-3 border-t border-line">
         <div className="flex items-center gap-1.5 text-xs text-ink3">
           <Users size={12} /> {project.member_count || 0} member{project.member_count === 1 ? '' : 's'}
-          {project.creator && (
-            <span className="text-ink3">· by {project.creator.name}</span>
-          )}
         </div>
         <div className="flex gap-1">
           <button

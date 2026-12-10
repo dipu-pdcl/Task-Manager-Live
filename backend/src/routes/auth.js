@@ -1,10 +1,21 @@
 import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import bcrypt from 'bcryptjs';
 import { db } from '../db.js';
 import { signToken, getPublicUser, requireAuth, audit, notify } from '../middleware.js';
 import { broadcastToUser } from '../sse.js';
 
 const router = Router();
+
+// Stricter limiter for password change (self) - 5 per 15 min per user
+const passwordChangeLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many password change attempts, please try again later.' },
+  keyGenerator: (req) => req.user?.id || req.ip,
+});
 
 const MAX_PASSWORD_LEN = 128;
 const loginAttempts = new Map();
@@ -123,7 +134,7 @@ router.get('/me', requireAuth, (req, res) => {
   res.json({ user: getPublicUser(req.user) });
 });
 
-router.post('/change-password', requireAuth, (req, res) => {
+router.post('/change-password', requireAuth, passwordChangeLimiter, (req, res) => {
   const { currentPassword, newPassword } = req.body || {};
   if (!currentPassword || !newPassword) return res.status(400).json({ error: 'Both current password and new password are required' });
   if (typeof newPassword !== 'string' || String(newPassword).length > MAX_PASSWORD_LEN) {

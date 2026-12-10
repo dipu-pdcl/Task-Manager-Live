@@ -76,6 +76,8 @@ const NOTIF_TYPE_CONFIG: Record<string, { icon: any; color: string; bg: string; 
   },
 };
 
+import AnnouncementBar from './AnnouncementBar';
+
 export function Layout() {
   const { user, isAdmin, hasPermission, logout, setUser } = useAuth();
   const { dark, toggle } = useTheme();
@@ -159,6 +161,15 @@ export function Layout() {
             const data = JSON.parse(e.data);
             setUser((prev) => prev ? { ...prev, live_status: data.live_status, last_active_at: data.last_active_at ?? prev.last_active_at } : prev);
           } catch {}
+        });
+
+        es.addEventListener('announcements-updated', (e) => {
+          try {
+            const data = JSON.parse(e.data);
+            window.dispatchEvent(new CustomEvent('announcements:updated', { detail: data }));
+          } catch {
+            window.dispatchEvent(new CustomEvent('announcements:updated'));
+          }
         });
       } catch {}
     }
@@ -401,7 +412,7 @@ export function Layout() {
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <div className="absolute inset-0 bg-slate-950/60" onClick={() => setMobileOpen(false)} />
-          <aside className="absolute left-0 top-0 bottom-0 w-[min(18rem,85vw)] glass anim-slide" style={{ background: 'rgb(var(--bg))' }}>
+          <aside className="absolute left-0 top-0 bottom-0 w-[min(18rem,85vw)] glass anim-slide safe-top safe-bottom safe-left" style={{ background: 'rgb(var(--bg))' }}>
             <button onClick={() => setMobileOpen(false)} className="absolute top-4 right-3 p-1.5 rounded-lg text-ink2 hover:bg-card2"><X size={18} /></button>
             {sidebar}
           </aside>
@@ -409,7 +420,8 @@ export function Layout() {
       )}
 
       <div className="flex-1 flex flex-col min-w-0 h-full">
-        <header className="glass sticky top-0 z-40 border-b border-line px-3 sm:px-4 md:px-6 h-16 flex items-center gap-2 sm:gap-3">
+        <AnnouncementBar />
+        <header className="glass position-sticky-webkit top-0 z-40 border-b border-line px-3 sm:px-4 md:px-6 h-16 flex items-center gap-2 sm:gap-3">
           <button className="lg:hidden p-2 rounded-lg hover:bg-card2 text-ink2 shrink-0" onClick={() => setMobileOpen(true)} aria-label="Open navigation">
             <Menu size={20} />
           </button>

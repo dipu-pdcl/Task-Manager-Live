@@ -65,10 +65,7 @@ echo  [4/4] Server is UP.
 echo.
 echo  ==========================================================
 echo    Local:    http://localhost:%PORT%
-echo    Network:  http://192.168.130.61:%PORT%
-echo    Log file: backend\server.log
-echo.
-echo    Admin login: dipu@populardiagnostic.com  /  @dmin5066
+
 echo  ==========================================================
 echo.
 

@@ -61,11 +61,24 @@ export function dateRangeFromKey(key, custom = null) {
   switch (key) {
     case 'today': start = new Date(now); break;
     case 'yesterday': start = new Date(now); start.setUTCDate(start.getUTCDate() - 1); end.setUTCDate(end.getUTCDate() - 1); break;
+    case 'week': {
+      start = new Date(now);
+      const day = start.getUTCDay();
+      const diff = day === 0 ? 6 : day - 1;
+      start.setUTCDate(start.getUTCDate() - diff);
+      break;
+    }
     case '7d': start = new Date(now); start.setUTCDate(start.getUTCDate() - 7); break;
     case '30d': start = new Date(now); start.setUTCDate(start.getUTCDate() - 30); break;
     case '90d': start = new Date(now); start.setUTCDate(start.getUTCDate() - 90); break;
     case '180d': start = new Date(now); start.setUTCDate(start.getUTCDate() - 180); break;
     case 'month': start = new Date(now); start.setUTCDate(1); break;
+    case 'quarter': {
+      start = new Date(now);
+      const qStartMonth = Math.floor(start.getUTCMonth() / 3) * 3;
+      start.setUTCMonth(qStartMonth, 1);
+      break;
+    }
     case 'year': start = new Date(now); start.setUTCMonth(0, 1); break;
     case 'custom':
       {

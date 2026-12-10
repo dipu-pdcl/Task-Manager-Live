@@ -1,11 +1,12 @@
 import { db, DEFAULT_BRANCHES, DEFAULT_TEAMS, DEFAULT_SUPER_ADMIN_PASSWORD } from './db.js';
 import bcrypt from 'bcryptjs';
+import crypto from 'node:crypto';
 import { dateDaysAgo, addDays, today } from './utils.js';
 import { generateTaskCode } from './services/taskCodeService.js';
 
-// Deterministic, not random: this used to fall back to a random hex string, so a
-// fresh install without DEFAULT_ADMIN_PASSWORD produced an unusable password.
-const SEED_PASSWORD = DEFAULT_SUPER_ADMIN_PASSWORD;
+// Deterministic: only when DEFAULT_ADMIN_PASSWORD env var is set. Otherwise the
+// super admin is created without a usable password and must be reset via API.
+const SEED_PASSWORD = DEFAULT_SUPER_ADMIN_PASSWORD ?? crypto.randomBytes(32).toString('hex');
 
 export async function seed() {
   const count = db.prepare('SELECT COUNT(*) AS c FROM users').get().c;

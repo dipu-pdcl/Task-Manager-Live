@@ -4,7 +4,7 @@ import type { Settings } from './types';
 import { useAuth } from './auth';
 
 const Ctx = createContext<Settings | null>(null);
-const SetterCtx = createContext<((s: Settings) => void) | null>(null);
+const SetterCtx = createContext<React.Dispatch<React.SetStateAction<Settings | null>> | null>(null);
 
 export function SettingsProvider({ children }: { children: React.ReactNode }) {
   const [settings, setSettings] = useState<Settings | null>(null);

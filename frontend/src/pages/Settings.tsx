@@ -20,15 +20,16 @@ import {
   Building2,
   FolderSync,
   Paperclip,
-  ShieldCheck,
-  Calendar,
-   Layers,
+   ShieldCheck,
+   Calendar,
+    Layers,
    Activity,
    History,
    RotateCcw,
    Sliders,
    FileText,
-   FolderSymlink
+   FolderSymlink,
+   Megaphone
 } from 'lucide-react';
 import { api, downloadExport } from '../lib/api';
 import type { Settings } from '../lib/types';
@@ -71,6 +72,46 @@ interface BackupInspectData {
   };
 }
 
+// Error Boundary to catch render errors in Settings page (e.g. Super Admin rendering RolePermissionManager)
+class SettingsErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean; error: string | null }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, error: null };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, error: error.message || 'Unknown error' };
+  }
+
+  componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
+    console.error('Settings page render error:', error, errorInfo.componentStack);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="max-w-4xl mx-auto text-center py-20">
+          <div className="text-red-500 mb-4">Settings Page Render Error</div>
+          <div className="text-ink2 mb-4">{this.state.error}</div>
+          <button
+            className="btn btn-primary"
+            onClick={() => {
+              this.setState({ hasError: false, error: null });
+              window.location.reload();
+            }}
+          >
+            Reload Page
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function SettingsPage() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [holidays, setHolidays] = useState<{ id: number; date: string; name: string }[]>([]);
@@ -108,7 +149,8 @@ export default function SettingsPage() {
   const { user: me, isSuper, hasPermission } = useAuth();
   const canManageRoles = isSuper || hasPermission('roles.manage');
   const canManageKpi = isSuper || hasPermission('kpi.manage');
-  const [currentTab, setCurrentTab] = useState<'roles' | 'general' | 'backup' | 'reset' | 'kpi'>('general');
+  const canManageAnnouncements = isSuper || hasPermission('announcements.manage');
+  const [currentTab, setCurrentTab] = useState<'roles' | 'general' | 'backup' | 'reset' | 'kpi' | 'announcements'>('general');
 
   useEffect(() => {
     if (canManageRoles) {
@@ -309,7 +351,8 @@ export default function SettingsPage() {
   const weekday = (n: number) => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][n];
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6 pb-12">
+    <SettingsErrorBoundary>
+      <div className="max-w-4xl mx-auto space-y-6 pb-12">
       <div>
         <h1 className="text-2xl font-extrabold flex items-center gap-2">
           <SettingsIcon size={24} className="text-brand" /> Settings
@@ -383,6 +426,20 @@ export default function SettingsPage() {
             <span>KPI Configuration</span>
           </button>
         )}
+        {canManageAnnouncements && (
+          <button
+            onClick={() => setCurrentTab('announcements')}
+            className={cx(
+              'px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2',
+              currentTab === 'announcements'
+                ? 'bg-brand text-white shadow-sm'
+                : 'text-ink2 hover:text-ink hover:bg-card'
+            )}
+          >
+            <Megaphone size={15} />
+            <span>Announcements</span>
+          </button>
+        )}
         {isSuper && (
           <button
             onClick={() => setCurrentTab('reset')}
@@ -405,6 +462,7 @@ export default function SettingsPage() {
       )}
       {currentTab === 'roles' && canManageRoles && <RolePermissionManager />}
       {currentTab === 'kpi' && canManageKpi && <KpiConfig />}
+      {currentTab === 'announcements' && canManageAnnouncements && <AnnouncementsManager />}
 
       {/* TAB 2: FULL BACKUP & RESTORE SECTION */}
       {currentTab === 'backup' && isSuper && (
@@ -1137,9 +1195,131 @@ A Full Backup captures <strong>all users and credentials</strong>, <strong>task 
         }
       />
     </div>
+    </SettingsErrorBoundary>
   );
 }
 
+/**
+ * Announcement Bar Management. Super Admin only.
+ * Allows creating, editing, and managing announcement bar messages.
+ */
+interface AnnouncementRow {
+  id: number;
+  message: string;
+  is_urgent: number | boolean;
+  is_active: number | boolean;
+  created_by_name?: string;
+  created_at?: string;
+}
+
+function AnnouncementsManager() {
+  const toast = useToast();
+  const [rows, setRows] = useState<AnnouncementRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [editing, setEditing] = useState<AnnouncementRow | null>(null);
+  const [form, setForm] = useState({ message: '', is_urgent: false, is_active: true });
+  const [del, setDel] = useState<AnnouncementRow | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await api.get<{ announcements: AnnouncementRow[] }>('/announcements');
+      setRows(res?.announcements || []);
+    } catch (e: any) { toast(e.message, 'error'); }
+    finally { setLoading(false); }
+  }, [toast]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const resetForm = () => { setEditing(null); setForm({ message: '', is_urgent: false, is_active: true }); };
+
+  const submit = async () => {
+    const message = form.message.trim();
+    if (!message) return toast('Message is required', 'error');
+    setSaving(true);
+    try {
+      if (editing) await api.put(`/announcements/${editing.id}`, { ...form, message });
+      else await api.post('/announcements', { ...form, message });
+      toast(editing ? 'Announcement updated' : 'Announcement created');
+      resetForm();
+      await load();
+    } catch (e: any) { toast(e.message, 'error'); }
+    finally { setSaving(false); }
+  };
+
+  const toggleActive = async (r: AnnouncementRow) => {
+    try {
+      await api.put(`/announcements/${r.id}`, { is_active: !r.is_active });
+      await load();
+    } catch (e: any) { toast(e.message, 'error'); }
+  };
+
+  return (
+    <div className="card p-5 space-y-5">
+      <div>
+        <h3 className="font-bold flex items-center gap-2"><Megaphone size={16} className="text-brand" /> Announcement Bar</h3>
+        <p className="text-xs text-ink3 mt-1">Active announcements scroll at the top for all users. Changes apply instantly (no refresh).</p>
+      </div>
+
+      <div className="p-4 rounded-xl bg-card2/60 border border-line space-y-3">
+        <div>
+          <label className="label">Message</label>
+          <textarea className="input min-h-[72px]" maxLength={1500} placeholder="Urgent message or announcement..." value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} />
+          <div className="text-[11px] text-ink3 mt-1">{form.message.length}/1500</div>
+        </div>
+        <div className="flex flex-wrap items-center gap-4">
+          <Switch label="Urgent (highlighted)" checked={form.is_urgent} onChange={(v) => setForm({ ...form, is_urgent: v })} />
+          <Switch label="Active" checked={form.is_active} onChange={(v) => setForm({ ...form, is_active: v })} />
+        </div>
+        <div className="flex gap-2">
+          <button className="btn btn-primary btn-sm" onClick={submit} disabled={saving}>
+            {saving ? <LoaderCircle size={14} className="animate-spin" /> : <Save size={14} />} {editing ? 'Update' : 'Add Announcement'}
+          </button>
+          {editing && <button className="btn btn-ghost btn-sm" onClick={resetForm}>Cancel</button>}
+        </div>
+      </div>
+
+      {loading ? <Skeleton className="h-24" /> : rows.length === 0 ? (
+        <div className="text-sm text-ink3 py-6 text-center">No announcements yet.</div>
+      ) : (
+        <div className="space-y-2">
+          {rows.map((r) => (
+            <div key={r.id} className={cx('flex items-start gap-3 p-3 rounded-xl border', r.is_active ? 'border-line bg-card2/40' : 'border-line/60 bg-card2/20 opacity-70')}>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 flex-wrap mb-1">
+                  {r.is_urgent ? <span className="badge bg-red-500/15 text-red-600 text-[10px]">Urgent</span> : <span className="badge bg-brand/10 text-brand text-[10px]">Notice</span>}
+                  {r.is_active ? <span className="badge badge-ok text-[10px]">Active</span> : <span className="badge text-[10px]">Inactive</span>}
+                </div>
+                <div className="text-sm break-words">{r.message}</div>
+                <div className="text-[11px] text-ink3 mt-1">{r.created_by_name ? `by ${r.created_by_name}` : ''}</div>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button className="btn btn-ghost btn-sm !px-2" title={r.is_active ? 'Deactivate' : 'Activate'} onClick={() => toggleActive(r)}>
+                  {r.is_active ? <X size={14} /> : <Check size={14} />}
+                </button>
+                <button className="btn btn-ghost btn-sm !px-2" title="Edit" onClick={() => { setEditing(r); setForm({ message: r.message, is_urgent: !!r.is_urgent, is_active: !!r.is_active }); }}>
+                  <Pencil size={14} />
+                </button>
+                <button className="btn btn-ghost btn-sm !px-2 text-bad" title="Delete" onClick={() => setDel(r)}><Trash2 size={14} /></button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <ConfirmModal open={!!del} onClose={() => setDel(null)} onConfirm={async () => { if (del) { await api.delete(`/announcements/${del.id}`); setDel(null); await load(); toast('Announcement removed'); } }} title="Remove announcement?" danger confirmLabel="Remove" />
+    </div>
+  );
+}
+
+/**
+ * Data Reset / Fresh Start. Super Admin only.
+ *
+ * Clearing is permanent and cannot be undone, so the panel requires an explicit
+ * module selection and a typed confirmation, and it always recommends taking a
+ * backup first.
+ */
 interface ResetTarget { key: string; label: string; count: number }
 
 /**

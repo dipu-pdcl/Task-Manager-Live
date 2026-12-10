@@ -232,3 +232,75 @@ select.input { appearance: none; background-image: url("data:image/svg+xml,%3Csv
 
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+/* Announcement marquee */
+.announcement-track {
+  display: flex;
+  width: max-content;
+  animation: announcement-scroll linear infinite;
+}
+.announcement-seq {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+@keyframes announcement-scroll {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+.announcement-track:hover { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .announcement-track { animation: none; }
+}
+
+/* ============================================================================
+   Apple / iOS Safari compatibility
+   ============================================================================ */
+
+/* iOS Safari shows a gray flash on tap of buttons/links. Remove it. */
+.btn, .menu-item, .tab, .chip, .badge, a, button {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Prevent text selection on long-press of interactive elements. */
+.btn, .menu-item, .tab, .chip, .badge {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Momentum scrolling on iOS for scroll containers. */
+main, .table-wrap, .modal-overlay > .card, .dropdown-content, .no-scrollbar {
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Sticky positioning prefix for older Safari versions. */
+.position-sticky-webkit {
+  position: -webkit-sticky;
+  position: sticky;
+}
+
+/* Fallback for dvh on older iOS Safari that does not support dynamic viewport units. */
+html, body {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+/* Safe-area padding for devices with notches / home indicators (iPhone X+). */
+.safe-top {
+  padding-top: max(1rem, env(safe-area-inset-top));
+}
+.safe-bottom {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+.safe-left {
+  padding-left: max(1rem, env(safe-area-inset-left));
+}
+.safe-right {
+  padding-right: max(1rem, env(safe-area-inset-right));
+}
+
+/* Ensure dropdowns and modals cap height using dvh with vh fallback on iOS. */
+.dvh-cap {
+  max-height: min(90vh, 28rem);
+  max-height: min(90dvh, 28rem);
+}

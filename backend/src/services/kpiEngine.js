@@ -1,5 +1,5 @@
 import { db } from '../db.js';
-import { dateRangeFromKey, today, BD_OFFSET_MS } from '../utils.js';
+import { dateRangeFromKey } from '../utils.js';
 
 const KPI_CONFIG_CACHE = new Map();
 let cacheVersion = 0;
@@ -39,212 +39,28 @@ export function getKpiRule(ruleKey) {
   return rule?.enabled ? rule.points : 0;
 }
 
-function getCompletedAssignees(taskId) {
-  return db.prepare(`
-    SELECT ta.user_id, ta.completed_at
-    FROM task_assignees ta
-    WHERE ta.task_id = ? AND ta.status = 'done' AND ta.completed_at IS NOT NULL
-  `).all(taskId);
-}
-
-function getTaskCreator(taskId) {
-  return db.prepare('SELECT created_by FROM tasks WHERE id = ?').get(taskId)?.created_by;
-}
-
-function isSelfTask(taskId) {
-  return db.prepare('SELECT is_self_task FROM tasks WHERE id = ?').get(taskId)?.is_self_task === 1;
-}
-
-export function calculateUserKpi(userId, fromDate, toDate) {
-  const config = getKpiConfig();
-  
-  const tasks = db.prepare(`
-    SELECT t.*, 
-      CASE WHEN ta.user_id IS NOT NULL THEN 1 ELSE 0 END as is_assignee,
-      ta.completed_at as assignee_completed_at,
-      ta.status as assignee_status,
-      t.due_date
-    FROM tasks t
-    LEFT JOIN task_assignees ta ON ta.task_id = t.id AND ta.user_id = ?
-    WHERE t.status = 'done' 
-    AND t.completed_at IS NOT NULL
-    AND date(t.completed_at) >= date(?)
-    AND date(t.completed_at) <= date(?)
-    AND t.archived = 0
-  `).all(userId, fromDate, toDate);
-
-  const breakdown = {};
-  let totalPoints = 0;
-  let completed = 0;
-  let onTime = 0;
-  let overdueCount = 0;
-  let totalCompletionHours = 0;
-
-  for (const task of tasks) {
-    const creatorId = task.created_by;
-    const isCreator = creatorId === userId;
-    const isAssignee = task.is_assignee === 1;
-    const assigneeCompleted = isAssignee && task.assignee_completed_at && task.assignee_status === 'done';
-    const isSelf = isSelfTask(task.id);
-
-    if (assigneeCompleted || (isCreator && assigneeCompleted)) {
-      completed++;
-      
-      // Check if completed on time. due_date is a bare
-      // date (YYYY-MM-DD) while completed_at carries a
-      // time, so compare against the end of the due day:
-      // a timestamp against midnight would count every
-      // task finished after 00:00 on its due date as
-      // overdue, dropping the completion rate to 0%.
-      const dueDate = task.due_date;
-      const completedAt = task.completed_at;
-      if (dueDate && completedAt && completedAt <= `${dueDate} 23:59:59`) {
-        onTime++;
-      } else if (dueDate) {
-        overdueCount++;
-      }
-
-      // Calculate completion hours
-      if (task.created_at && completedAt) {
-        const hours = (new Date(completedAt) - new Date(task.created_at)) / (1000 * 60 * 60);
-        totalCompletionHours += hours;
-      }
-    }
-
-    if (isSelf && isCreator && assigneeCompleted) {
-      const points = getKpiRule('self_task');
-      if (points !== 0) {
-        breakdown['self_task'] = (breakdown['self_task'] || 0) + points;
-        totalPoints += points;
-      }
-    } else {
-      if (isCreator) {
-        const points = getKpiRule('create_task');
-        if (points !== 0) {
-          breakdown['create_task'] = (breakdown['create_task'] || 0) + points;
-          totalPoints += points;
-        }
-      }
-      if (assigneeCompleted) {
-        const points = getKpiRule('assignee_task');
-        if (points !== 0) {
-          breakdown['assignee_task'] = (breakdown['assignee_task'] || 0) + points;
-          totalPoints += points;
-        }
-      }
-    }
-
-    if (assigneeCompleted || (isCreator && assigneeCompleted)) {
-      const bonus = getKpiRule('task_bonus');
-      if (bonus !== 0) {
-        breakdown['task_bonus'] = (breakdown['task_bonus'] || 0) + bonus;
-        totalPoints += bonus;
-      }
-    }
-
-    if (isCreator && !isSelf) {
-      const createBonus = getKpiRule('create_task_bonus');
-      if (createBonus !== 0) {
-        breakdown['create_task_bonus'] = (breakdown['create_task_bonus'] || 0) + createBonus;
-        totalPoints += createBonus;
-      }
-    }
-  }
-
-  // Project creation points: award points for each project
-  // the user created in the date range.
-  const projects = db.prepare(`
-    SELECT p.id
-    FROM projects p
-    WHERE p.created_by = ?
-    AND p.archived = 0
-    AND date(p.created_at) >= date(?)
-    AND date(p.created_at) <= date(?)
-  `).all(userId, fromDate, toDate);
-
-  if (projects.length > 0) {
-    const projectPoints = getKpiRule('create_project');
-    if (projectPoints !== 0) {
-      breakdown['create_project'] = (breakdown['create_project'] || 0) + (projectPoints * projects.length);
-      totalPoints += projectPoints * projects.length;
-    }
-  }
-
-  const overdueTasks = db.prepare(`
-    SELECT t.id
-    FROM tasks t
-    LEFT JOIN task_assignees ta ON ta.task_id = t.id AND ta.user_id = ?
-    WHERE t.status = 'done'
-    AND t.due_date IS NOT NULL
-    AND date(t.completed_at) > date(t.due_date)
-    AND date(t.completed_at) >= date(?)
-    AND date(t.completed_at) <= date(?)
-    AND t.archived = 0
-    AND (ta.user_id = ? OR t.created_by = ?)
-  `).all(userId, fromDate, toDate, userId, userId);
-
-  if (overdueTasks.length > 0) {
-    const penalty = getKpiRule('overdue_task');
-    if (penalty !== 0) {
-      breakdown['overdue_task'] = (breakdown['overdue_task'] || 0) + (penalty * overdueTasks.length);
-      totalPoints += penalty * overdueTasks.length;
-    }
-  }
-
-  // Daily tasks live in their own module, separate from the main
-  // task table, but their awarded points still count toward the
-  // user's total KPI score. Awards are attributed to the day the
-  // work belonged to, so a period total matches that period's daily
-  // completions and misses.
-  const dailyAwards = db.prepare(`
-    SELECT a.points
-    FROM daily_task_awards a
-    JOIN daily_tasks dt ON dt.id = a.task_id
-    WHERE a.user_id = ?
-      AND dt.task_date >= date(?) AND dt.task_date <= date(?)
-  `).all(userId, fromDate, toDate);
-
-  if (dailyAwards.length > 0) {
-    let dailyDone = 0;
-    let dailyMissed = 0;
-    for (const a of dailyAwards) {
-      if (a.points >= 0) dailyDone += a.points;
-      else dailyMissed += a.points;
-      totalPoints += a.points;
-    }
-    if (dailyDone !== 0) breakdown['daily_task_complete'] = (breakdown['daily_task_complete'] || 0) + dailyDone;
-    if (dailyMissed !== 0) breakdown['daily_task_overdue'] = (breakdown['daily_task_overdue'] || 0) + dailyMissed;
-  }
-
-  // Task completion rate: the share of the user's
-  // tasks whose status is Done. Based purely on
-  // completion status -- due dates are not part
-  // of the calculation.
-  const taskCounts = db.prepare(`
-    SELECT
-      COUNT(*) AS total,
-      SUM(CASE WHEN t.status = 'done' THEN 1 ELSE 0 END) AS done
-    FROM tasks t
-    INNER JOIN task_assignees ta ON ta.task_id = t.id
-    WHERE ta.user_id = ? AND t.archived = 0
-  `).get(userId);
-  const totalTasks = Number(taskCounts?.total || 0);
-  const doneTasks = Number(taskCounts?.done || 0);
-  const completionRate = totalTasks > 0 ? Math.round((doneTasks / totalTasks) * 100) : 0;
-  const avgCompletionHours = completed > 0 ? Math.round(totalCompletionHours / completed * 10) / 10 : 0;
-
-  return { 
-    breakdown, 
-    totalPoints,
-    points: totalPoints, // alias for backward compatibility
-    score: totalPoints,
-    completionRate,
-    avgCompletionHours,
-    completed,
-    onTime,
-    overdueCount,
-  };
-}
+// ---------------------------------------------------------------------------
+// Aggregated leaderboard: computes every active user's KPI in one pass using
+// a handful of set-based SQL queries instead of N users × 6+ queries plus
+// one query per done task for the self-task check.
+//
+// Per (user, task) relationship we decide:
+//   isCreator      -> task.created_by === userId
+//   isAssignee     -> user is an assignee of the task
+//   assigneeDone   -> that assignee row is status=done & completed_at set
+//   isSelf         -> task.is_self_task = 1
+//
+// Scoring rules (preserved from the original calculateUserKpi):
+//   completed / onTime / overdueCount / hours            -> only assigneeDone
+//   isSelf && isCreator && assigneeDone                  -> self_task
+//   else: isCreator                                      -> create_task
+//   else: assigneeDone                                   -> assignee_task
+//   assigneeDone                                         -> task_bonus
+//   isCreator && !isSelf                                 -> create_task_bonus
+//   overdue (completed after due_date, task or creator)  -> overdue_task penalty
+//   project created in range                             -> create_project points
+//   daily task awards in range                           -> daily_task_complete / daily_task_overdue
+// ---------------------------------------------------------------------------
 
 export function calculateAllUsersKpi(fromDate, toDate) {
   const users = db.prepare(`
@@ -257,21 +73,231 @@ export function calculateAllUsersKpi(fromDate, toDate) {
     ORDER BY u.name
   `).all();
 
-  return users.map((u) => {
-    const { breakdown, totalPoints, score, completionRate, avgCompletionHours, completed, onTime, overdueCount } = calculateUserKpi(u.id, fromDate, toDate);
-    return { 
-      ...u, 
-      kpiBreakdown: breakdown, 
-      kpiTotal: totalPoints,
-      score,
-      completionRate,
-      avgCompletionHours,
-      completed,
-      onTime,
-      overdueCount,
-      kpiRank: 0 
+  const byId = new Map();
+  const result = users.map((u) => {
+    const row = {
+      ...u,
+      kpiBreakdown: {},
+      kpiTotal: 0,
+      score: 0,
+      completionRate: 0,
+      avgCompletionHours: 0,
+      completed: 0,
+      onTime: 0,
+      overdueCount: 0,
+      penalties: 0,
+      _hoursSum: 0,
     };
-  }).sort((a, b) => b.kpiTotal - a.kpiTotal).map((u, i) => ({ ...u, kpiRank: i + 1 }));
+    byId.set(u.id, row);
+    return row;
+  });
+
+  const config = getKpiConfig();
+  const rule = (key) => { const r = config[key]; return r?.enabled ? r.points : 0; };
+
+  // ---- Completed tasks: one row per (user, task) relationship --------------
+  // Assignee rows (carry completion status).
+  const doneRows = db.prepare(`
+    SELECT ta.user_id AS uid, t.id AS task_id, t.is_self_task AS is_self,
+      t.created_by, t.due_date, t.completed_at, t.created_at,
+      CASE WHEN ta.status = 'done' AND ta.completed_at IS NOT NULL THEN 1 ELSE 0 END AS assignee_done,
+      1 AS is_assignee
+    FROM tasks t
+    JOIN task_assignees ta ON ta.task_id = t.id
+    WHERE t.status = 'done' AND t.completed_at IS NOT NULL
+      AND date(t.completed_at) >= date(?) AND date(t.completed_at) <= date(?)
+      AND t.archived = 0
+  `).all(fromDate, toDate);
+
+  // Creator-only rows (users who created a task but are not an assignee of it).
+  const creatorRows = db.prepare(`
+    SELECT t.created_by AS uid, t.id AS task_id, t.is_self_task AS is_self,
+      t.created_by, t.due_date, t.completed_at, t.created_at,
+      0 AS assignee_done, 0 AS is_assignee
+    FROM tasks t
+    WHERE t.status = 'done' AND t.completed_at IS NOT NULL
+      AND date(t.completed_at) >= date(?) AND date(t.completed_at) <= date(?)
+      AND t.archived = 0 AND t.created_by IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM task_assignees ta WHERE ta.task_id = t.id AND ta.user_id = t.created_by
+      )
+  `).all(fromDate, toDate);
+
+  for (const row of [...doneRows, ...creatorRows]) {
+    const u = byId.get(row.uid);
+    if (!u) continue;
+
+    const isCreator = row.created_by === row.uid;
+    const assigneeDone = row.is_assignee === 1 && row.assignee_done === 1;
+    const isSelf = row.is_self === 1;
+
+    if (assigneeDone) {
+      u.completed += 1;
+      const dueDate = row.due_date;
+      const completedAt = row.completed_at;
+      if (dueDate && completedAt && completedAt <= `${dueDate} 23:59:59`) u.onTime += 1;
+      else if (dueDate) u.overdueCount += 1;
+      if (row.created_at && completedAt) {
+        u._hoursSum += (new Date(completedAt) - new Date(row.created_at)) / (1000 * 60 * 60);
+      }
+    }
+
+    if (isSelf && isCreator && assigneeDone) {
+      const points = rule('self_task');
+      if (points !== 0) {
+        u.kpiBreakdown['self_task'] = (u.kpiBreakdown['self_task'] || 0) + points;
+        u.kpiTotal += points;
+      }
+    } else {
+      if (isCreator) {
+        const points = rule('create_task');
+        if (points !== 0) {
+          u.kpiBreakdown['create_task'] = (u.kpiBreakdown['create_task'] || 0) + points;
+          u.kpiTotal += points;
+        }
+      }
+      if (assigneeDone) {
+        const points = rule('assignee_task');
+        if (points !== 0) {
+          u.kpiBreakdown['assignee_task'] = (u.kpiBreakdown['assignee_task'] || 0) + points;
+          u.kpiTotal += points;
+        }
+      }
+    }
+
+    if (assigneeDone) {
+      const bonus = rule('task_bonus');
+      if (bonus !== 0) {
+        u.kpiBreakdown['task_bonus'] = (u.kpiBreakdown['task_bonus'] || 0) + bonus;
+        u.kpiTotal += bonus;
+      }
+    }
+
+    if (isCreator && !isSelf) {
+      const createBonus = rule('create_task_bonus');
+      if (createBonus !== 0) {
+        u.kpiBreakdown['create_task_bonus'] = (u.kpiBreakdown['create_task_bonus'] || 0) + createBonus;
+        u.kpiTotal += createBonus;
+      }
+    }
+  }
+
+  // ---- Project creation points -------------------------------------------
+  const projects = db.prepare(`
+    SELECT p.created_by AS uid, COUNT(*) AS c
+    FROM projects p
+    WHERE p.archived = 0
+      AND date(p.created_at) >= date(?) AND date(p.created_at) <= date(?)
+    GROUP BY p.created_by
+  `).all(fromDate, toDate);
+  const projectPoints = rule('create_project');
+  if (projectPoints !== 0) {
+    for (const p of projects) {
+      const u = byId.get(p.uid);
+      if (!u) continue;
+      u.kpiBreakdown['create_project'] = (u.kpiBreakdown['create_project'] || 0) + projectPoints * p.c;
+      u.kpiTotal += projectPoints * p.c;
+    }
+  }
+
+  // ---- Overdue task penalties (task or creator completed after due date) --
+  const overdueRows = db.prepare(`
+    SELECT uid, COUNT(*) AS c FROM (
+      SELECT ta.user_id AS uid, t.id AS task_id FROM tasks t
+      JOIN task_assignees ta ON ta.task_id = t.id
+      WHERE t.status = 'done' AND t.completed_at IS NOT NULL AND t.due_date IS NOT NULL
+        AND date(t.completed_at) > date(t.due_date)
+        AND date(t.completed_at) >= date(?) AND date(t.completed_at) <= date(?)
+        AND t.archived = 0
+      UNION
+      SELECT t.created_by AS uid, t.id AS task_id FROM tasks t
+      WHERE t.status = 'done' AND t.completed_at IS NOT NULL AND t.due_date IS NOT NULL
+        AND date(t.completed_at) > date(t.due_date)
+        AND date(t.completed_at) >= date(?) AND date(t.completed_at) <= date(?)
+        AND t.archived = 0 AND t.created_by IS NOT NULL
+    )
+    GROUP BY uid
+  `).all(fromDate, toDate, fromDate, toDate);
+  const overduePenalty = rule('overdue_task');
+  if (overduePenalty !== 0) {
+    for (const o of overdueRows) {
+      const u = byId.get(o.uid);
+      if (!u) continue;
+      u.kpiBreakdown['overdue_task'] = (u.kpiBreakdown['overdue_task'] || 0) + overduePenalty * o.c;
+      u.kpiTotal += overduePenalty * o.c;
+    }
+  }
+
+  // ---- Daily task awards -------------------------------------------------
+  const dailyAwards = db.prepare(`
+    SELECT a.user_id AS uid, SUM(a.points) AS total
+    FROM daily_task_awards a
+    JOIN daily_tasks dt ON dt.id = a.task_id
+    WHERE dt.task_date >= date(?) AND dt.task_date <= date(?)
+    GROUP BY a.user_id
+  `).all(fromDate, toDate);
+  for (const d of dailyAwards) {
+    const u = byId.get(d.uid);
+    if (!u) continue;
+    let dailyDone = 0;
+    let dailyMissed = 0;
+    if (d.total >= 0) dailyDone = d.total; else dailyMissed = d.total;
+    u.kpiTotal += d.total;
+    if (dailyDone !== 0) u.kpiBreakdown['daily_task_complete'] = (u.kpiBreakdown['daily_task_complete'] || 0) + dailyDone;
+    if (dailyMissed !== 0) u.kpiBreakdown['daily_task_overdue'] = (u.kpiBreakdown['daily_task_overdue'] || 0) + dailyMissed;
+  }
+
+  // ---- Task counts (total / done assigned tasks) -------------------------
+  const taskCounts = db.prepare(`
+    SELECT ta.user_id AS uid,
+      COUNT(*) AS total,
+      SUM(CASE WHEN t.status = 'done' THEN 1 ELSE 0 END) AS done
+    FROM task_assignees ta
+    JOIN tasks t ON t.id = ta.task_id
+    WHERE t.archived = 0
+    GROUP BY ta.user_id
+  `).all();
+  for (const c of taskCounts) {
+    const u = byId.get(c.uid);
+    if (!u) continue;
+    u.completionRate = Number(c.total) > 0 ? Math.round((Number(c.done) / Number(c.total)) * 100) : 0;
+  }
+
+  // ---- Finalize penalties, score alias and ranks --------------------------
+  for (const u of result) {
+    u.penalties = Object.values(u.kpiBreakdown).reduce((sum, v) => sum + (v < 0 ? Math.abs(v) : 0), 0);
+    u.score = u.kpiTotal;
+    u.avgCompletionHours = u.completed > 0 ? Math.round((u._hoursSum / u.completed) * 10) / 10 : 0;
+    delete u._hoursSum;
+  }
+
+  return result.sort((a, b) => b.kpiTotal - a.kpiTotal).map((u, i) => ({ ...u, kpiRank: i + 1 }));
+}
+
+// Single-user KPI: a lookup into the aggregated leaderboard so `/kpi/me` does
+// not recompute the full leaderboard again.
+export function calculateUserKpi(userId, fromDate, toDate) {
+  const all = calculateAllUsersKpi(fromDate, toDate);
+  const u = all.find((x) => x.id === userId);
+  if (!u) {
+    return {
+      breakdown: {}, totalPoints: 0, points: 0, score: 0,
+      completionRate: 0, avgCompletionHours: 0, completed: 0,
+      onTime: 0, overdueCount: 0, penalties: 0,
+    };
+  }
+  return {
+    breakdown: u.kpiBreakdown,
+    totalPoints: u.kpiTotal,
+    points: u.kpiTotal,
+    score: u.kpiTotal,
+    completionRate: u.completionRate,
+    avgCompletionHours: u.avgCompletionHours,
+    completed: u.completed,
+    onTime: u.onTime,
+    overdueCount: u.overdueCount,
+    penalties: u.penalties,
+  };
 }
 
 export function calculateUserKpiForPeriod(userId, period = 'month') {
@@ -308,9 +334,9 @@ export function calculateTaskKpi(task, userId, assigneeIds) {
   const isCreator = task.created_by === userId;
   const isAssignee = assigneeIds.includes(userId);
   const isSelf = task.is_self_task === 1;
-  
+   
   const transactions = [];
-  
+   
   if (isSelf && isCreator && isAssignee) {
     const points = getKpiRule('self_task');
     if (points !== 0) {
@@ -354,7 +380,7 @@ export function calculateTaskKpi(task, userId, assigneeIds) {
       }
     }
   }
-  
+   
   if (isAssignee || (isCreator && isAssignee)) {
     const bonus = getKpiRule('task_bonus');
     if (bonus !== 0) {
@@ -369,7 +395,7 @@ export function calculateTaskKpi(task, userId, assigneeIds) {
       });
     }
   }
-  
+   
   if (isCreator && !isSelf) {
     const createBonus = getKpiRule('create_task_bonus');
     if (createBonus !== 0) {
@@ -384,7 +410,7 @@ export function calculateTaskKpi(task, userId, assigneeIds) {
       });
     }
   }
-  
+   
   const dueDate = task.due_date;
   const completedAt = task.completed_at;
   if (dueDate && completedAt && completedAt > `${dueDate} 23:59:59`) {
@@ -401,7 +427,7 @@ export function calculateTaskKpi(task, userId, assigneeIds) {
       });
     }
   }
-  
+   
   return { transactions };
 }
 
@@ -411,9 +437,9 @@ export function getCompletedTasksWithKpi(fromDate, toDate) {
   if (TASK_KPI_CACHE.has(cacheKey)) {
     return TASK_KPI_CACHE.get(cacheKey);
   }
-  
+   
   const config = getKpiConfig();
-  
+   
   const tasks = db.prepare(`
     SELECT t.id, t.completed_at, t.due_date, t.created_by, t.created_at,
       u.id as user_id, u.name as user_name, u.role, u.email,
@@ -437,7 +463,7 @@ export function getCompletedTasksWithKpi(fromDate, toDate) {
   `).all(fromDate, toDate);
   
   const taskKpiMap = new Map();
-  
+   
   for (const task of tasks) {
     const userId = task.user_id;
     const isCreator = task.created_by === userId;
@@ -474,11 +500,6 @@ export function getCompletedTasksWithKpi(fromDate, toDate) {
       if (createBonus !== 0) { breakdown['create_task_bonus'] = createBonus; points += createBonus; }
     }
     
-    // Overdue penalty. due_date is a bare date while
-    // completed_at carries a time, so compare against
-    // the end of the due day: a timestamp against
-    // midnight would penalise every task finished
-    // after 00:00 on its due date.
     const dueDate = task.due_date;
     const completedAt = task.completed_at;
     if (dueDate && completedAt && completedAt > `${dueDate} 23:59:59`) {

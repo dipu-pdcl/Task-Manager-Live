@@ -138,6 +138,7 @@ export const PERMISSION_MODULES = [
     permissions: [
       { id: 'settings.view', name: 'View Settings', description: 'View general system settings, statuses, and holidays' },
       { id: 'settings.manage', name: 'Manage System Settings', description: 'Update system configuration, business hours, and backups', super_admin_only: true },
+      { id: 'announcements.manage', name: 'Manage Announcements', description: 'Create, edit, activate, and remove top announcement bar messages' },
     ],
   },
 ];
@@ -148,7 +149,7 @@ export const PERMISSION_MODULES = [
  * admin is allowed to grant. It must stay in sync with the flags; the
  * permission-catalog test asserts that.
  */
-export const SUPER_ADMIN_ONLY_PERMISSIONS = ['settings.manage', 'roles.manage'];
+export const SUPER_ADMIN_ONLY_PERMISSIONS = ['settings.manage', 'roles.manage', 'system.manage_secrets'];
 
 export const ALL_PERMISSION_IDS = PERMISSION_MODULES.flatMap((m) => m.permissions.map((p) => p.id));
 
@@ -218,6 +219,7 @@ export const DEFAULT_ROLE_GROUPS = [
       // guarded by requireAdmin, and isAdmin() is true for Admin, Sub-Admin and
       // Super Admin. See the note on sub_admin below.
       'documents.view', 'documents.upload', 'documents.manage', 'documents.admin',
+      'announcements.manage',
       'settings.view',
     ],
   },
@@ -280,6 +282,16 @@ export const DEFAULT_ROLE_GROUPS = [
       // here if this role is meant to reach the document library.
     ],
   },
+  {
+    slug: 'system',
+    name: 'System Secrets & Configuration',
+    description: 'Server-side secret management: rotate JWT signing keys, reset super admin credentials, and view secret configuration status (values are never returned).',
+    color: '#ef4444',
+    is_system: 1,
+    permissions: [
+      { id: 'system.manage_secrets', name: 'Manage System Secrets', description: 'Rotate JWT signing keys and reset super admin password. Secret values are never returned in responses.' },
+    ],
+  },
 ];
 
 /**
@@ -306,7 +318,8 @@ export const PERMISSION_GRANTS = {
   // holding tasks.view, so these reproduce the access these groups already had
   // rather than granting anything new.
   admin: ['audit.clear', 'daily_task.view', 'daily_task.manage',
-    'documents.view', 'documents.upload', 'documents.manage', 'documents.admin'],
+    'documents.view', 'documents.upload', 'documents.manage', 'documents.admin',
+    'announcements.manage'],
   // isAdmin() is true for Sub-Admin, so /documents/admin/* was already
   // reachable here through requireAdmin.
   sub_admin: ['daily_task.view',

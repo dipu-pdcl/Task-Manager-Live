@@ -9,7 +9,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { seed } from './seed.js';
-import { ensureSchema } from './db.js';
+import { ensureSchema, startWalMaintenance } from './db.js';
 import authRoutes from './routes/auth.js';
 import userRoutes from './routes/users.js';
 import teamRoutes from './routes/teams.js';
@@ -30,6 +30,8 @@ import liveStatusRoutes from './routes/liveStatus.js';
 import chatRoutes from './routes/chat.js';
 import projectRoutes, { updateProjectProgressForTask } from './routes/projects.js';
 import documentRoutes from './routes/documents.js';
+import announcementRoutes from './routes/announcements.js';
+import secretRoutes from './routes/secrets.js';
 import { startBackgroundIndexer } from './services/documentIndexer.js';
 import { startCacheCleanup } from './services/cacheCleanup.js';
 import dailyTaskRoutes from './routes/dailyTasks.js';
@@ -90,6 +92,17 @@ const authLimiter = rateLimit({
 });
 app.use('/api/auth', authLimiter);
 
+// Stricter limiter for secret rotation - 3 per hour per super admin (IP-based, runs before auth)
+const secretsLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 3,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many secret rotation attempts, please try again later.' },
+  keyGenerator: (req) => req.ip,
+});
+app.use('/api/admin/secrets', secretsLimiter);
+
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ limit: '10mb', extended: true }));
 
@@ -114,7 +127,9 @@ app.use('/api/settings', backupRoutes);
 app.use('/api/chat', chatRoutes); // Added chat routes
 app.use('/api/projects', projectRoutes);
 app.use('/api/documents', documentRoutes);
+app.use('/api/announcements', announcementRoutes);
 app.use('/api/daily-task', dailyTaskRoutes);
+app.use('/api/admin/secrets', secretRoutes);
 
 const frontendDir = path.join(__dirname, '..', '..', 'frontend');
 const distDir = path.join(frontendDir, 'dist');
@@ -163,4 +178,5 @@ app.listen(PORT, '0.0.0.0', () => {
   startBackgroundIndexer(10);
   startCacheCleanup(24);
   startDailyTaskService(15);
+  startWalMaintenance(300000);
 });

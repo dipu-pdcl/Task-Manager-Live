@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { backfillTaskCodes } from './services/taskCodeService.js';
 import { DEFAULT_ROLE_GROUPS, PERMISSION_GRANTS } from './permissions.js';
@@ -11,7 +12,7 @@ import { DEFAULT_ROLE_GROUPS, PERMISSION_GRANTS } from './permissions.js';
 // to fall back to crypto.randomBytes(), so any install started without
 // DEFAULT_ADMIN_PASSWORD got an unknown password that nobody could log in with.
 export const SUPER_ADMIN_EMAIL = 'dipu@populardiagnostic.com';
-export const DEFAULT_SUPER_ADMIN_PASSWORD = process.env.DEFAULT_ADMIN_PASSWORD || '@dmin5066';
+export const DEFAULT_SUPER_ADMIN_PASSWORD = process.env.DEFAULT_ADMIN_PASSWORD;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DATA_DIR = path.join(__dirname, '..', 'data');
@@ -34,6 +35,36 @@ try {
   db.exec('PRAGMA journal_mode = WAL;');
 } catch { /* ignore if already WAL or held */ }
 db.exec('PRAGMA foreign_keys = ON;');
+db.exec('PRAGMA mmap_size = 268435456;');
+
+export function checkpointWal() {
+  try {
+    const res = db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();
+    if (res.busy > 0) {
+      console.log(`[WAL] checkpoint busy=${res.busy} log=${res.log} checkpointed=${res.checkpointed}`);
+    }
+  } catch (e) {
+    // Best-effort maintenance; never fail the app.
+    console.debug('[WAL] checkpoint skipped:', e.message);
+  }
+}
+
+let _walTimer = null;
+export function startWalMaintenance(intervalMs = 300000) {
+  if (_walTimer) clearInterval(_walTimer);
+  _walTimer = setInterval(checkpointWal, intervalMs);
+  // Unref so the timer does not keep the process alive.
+  if (_walTimer.unref) _walTimer.unref();
+  checkpointWal(); // initial checkpoint
+  return _walTimer;
+}
+
+export function stopWalMaintenance() {
+  if (_walTimer) {
+    clearInterval(_walTimer);
+    _walTimer = null;
+  }
+}
 
 export function openDatabase(filePath = DB_PATH) {
   const handle = new DatabaseSync(filePath);
@@ -42,6 +73,7 @@ export function openDatabase(filePath = DB_PATH) {
     handle.exec('PRAGMA journal_mode = WAL;');
   } catch { /* ignore */ }
   handle.exec('PRAGMA foreign_keys = ON;');
+  handle.exec('PRAGMA mmap_size = 268435456;');
   createBaseTables(handle);
   ensureSchema(handle);
   migrate(handle);
@@ -515,13 +547,18 @@ export function ensureSchema(handle = db) {
     try {
       const superGroup = handle.prepare("SELECT id FROM role_groups WHERE slug = 'super_admin'").get();
       const existingSuperAdmin = handle.prepare("SELECT id, password_hash, is_active, live_status FROM users WHERE lower(email) = lower(?)").get(SUPER_ADMIN_EMAIL);
+      const hasConfiguredPassword = Boolean(DEFAULT_SUPER_ADMIN_PASSWORD && DEFAULT_SUPER_ADMIN_PASSWORD.trim());
       if (!existingSuperAdmin) {
-        const defaultHash = bcrypt.hashSync(DEFAULT_SUPER_ADMIN_PASSWORD, 12);
+        const defaultHash = hasConfiguredPassword ? bcrypt.hashSync(DEFAULT_SUPER_ADMIN_PASSWORD, 12) : bcrypt.hashSync(crypto.randomBytes(32).toString('hex'), 12);
         handle.prepare(`
           INSERT INTO users (name, email, password_hash, role, role_group_id, title, employee_id, is_active, live_status, password_must_change)
-          VALUES ('Admin', ?, ?, 'super_admin', ?, 'Administrator', 'EMP001', 1, 'active', 0)
-        `).run(SUPER_ADMIN_EMAIL, defaultHash, superGroup?.id || null);
-        console.log('[SEED] Created default super admin. Email: ' + SUPER_ADMIN_EMAIL + ' | Password: ' + DEFAULT_SUPER_ADMIN_PASSWORD);
+          VALUES ('Admin', ?, ?, 'super_admin', ?, 'Administrator', 'EMP001', 1, 'active', ?)
+        `).run(SUPER_ADMIN_EMAIL, defaultHash, superGroup?.id || null, hasConfiguredPassword ? 0 : 1);
+        if (hasConfiguredPassword) {
+          console.log('[SEED] Created default super admin. Email: ' + SUPER_ADMIN_EMAIL + ' | Password configured via DEFAULT_ADMIN_PASSWORD env var');
+        } else {
+          console.log('[SEED] Created default super admin. Email: ' + SUPER_ADMIN_EMAIL + ' | No DEFAULT_ADMIN_PASSWORD set — password must be reset via API before login');
+        }
       } else {
         if (!existingSuperAdmin.is_active) {
           handle.prepare("UPDATE users SET is_active = 1 WHERE id = ?").run(existingSuperAdmin.id);
@@ -529,19 +566,22 @@ export function ensureSchema(handle = db) {
         if (superGroup) {
           handle.prepare("UPDATE users SET role_group_id = ? WHERE id = ?").run(superGroup.id, existingSuperAdmin.id);
         }
-        // Only rewrite the hash when it genuinely differs. Rehashing on every
-        // boot reset token_version, which silently logged the user out of every
-        // other session each time the server restarted.
-        let passwordMatches = false;
-        try {
-          passwordMatches = bcrypt.compareSync(DEFAULT_SUPER_ADMIN_PASSWORD, existingSuperAdmin.password_hash || '');
-        } catch { passwordMatches = false; }
-        if (!passwordMatches) {
-          const pwdHash = bcrypt.hashSync(DEFAULT_SUPER_ADMIN_PASSWORD, 12);
-          handle.prepare("UPDATE users SET password_hash = ?, password_must_change = 0, is_active = 1, live_status = 'active', token_version = 0 WHERE id = ?").run(pwdHash, existingSuperAdmin.id);
-          console.log('[SEED] Set default super admin password to the built-in value');
-        } else if (existingSuperAdmin.live_status !== 'active') {
-          handle.prepare("UPDATE users SET live_status = 'active' WHERE id = ?").run(existingSuperAdmin.id);
+        // Only rewrite the hash when a configured password exists and genuinely differs.
+        if (hasConfiguredPassword) {
+          let passwordMatches = false;
+          try {
+            passwordMatches = bcrypt.compareSync(DEFAULT_SUPER_ADMIN_PASSWORD, existingSuperAdmin.password_hash || '');
+          } catch { passwordMatches = false; }
+          if (!passwordMatches) {
+            const pwdHash = bcrypt.hashSync(DEFAULT_SUPER_ADMIN_PASSWORD, 12);
+            handle.prepare("UPDATE users SET password_hash = ?, password_must_change = 0, is_active = 1, live_status = 'active', token_version = 0 WHERE id = ?").run(pwdHash, existingSuperAdmin.id);
+            console.log('[SEED] Set default super admin password to the configured value');
+          } else if (existingSuperAdmin.live_status !== 'active') {
+            handle.prepare("UPDATE users SET live_status = 'active' WHERE id = ?").run(existingSuperAdmin.id);
+          }
+        } else if (existingSuperAdmin.password_must_change !== 1) {
+          // Ensure the account flags a mandatory password reset when no env password is configured.
+          handle.prepare("UPDATE users SET password_must_change = 1 WHERE id = ?").run(existingSuperAdmin.id);
         }
       }
     } catch (err) {
@@ -1452,6 +1492,19 @@ CREATE TABLE IF NOT EXISTS task_history (
     CREATE INDEX IF NOT EXISTS idx_documents_upload_date ON documents(upload_date);
     CREATE INDEX IF NOT EXISTS idx_documents_file_type ON documents(file_type);
     CREATE INDEX IF NOT EXISTS idx_documents_tags ON documents(tags);
+
+    CREATE TABLE IF NOT EXISTS announcements (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      message     TEXT NOT NULL,
+      is_urgent   INTEGER NOT NULL DEFAULT 0,
+      is_active   INTEGER NOT NULL DEFAULT 1,
+      sort_order  INTEGER NOT NULL DEFAULT 0,
+      created_by  INTEGER REFERENCES users(id),
+      created_at  TEXT NOT NULL DEFAULT (datetime('now','+6 hours')),
+      updated_at  TEXT NOT NULL DEFAULT (datetime('now','+6 hours'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_announcements_active ON announcements(is_active);
+    CREATE INDEX IF NOT EXISTS idx_announcements_sort ON announcements(sort_order, id);
 
     CREATE TABLE IF NOT EXISTS document_permissions (
       id INTEGER PRIMARY KEY AUTOINCREMENT,

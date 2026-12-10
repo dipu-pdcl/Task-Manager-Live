@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
 import { db } from '../db.js';
@@ -8,6 +9,22 @@ import { invalidateGenerationCache, ensureDailyTasks } from '../services/dailyTa
 
 const router = Router();
 router.use(requireAuth);
+
+// Stricter limiter for admin user management - 20 per 15 min per admin
+const adminUserLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many user management requests, please try again later.' },
+  keyGenerator: (req) => req.user?.id || req.ip,
+  skip: (req) => {
+    if (req.method !== 'POST') return true;
+    const sensitivePaths = ['/', '/:id/reset-password', '/reset-all-default-passwords'];
+    return !sensitivePaths.some(p => req.path.match(new RegExp('^' + p.replace(':id', '\\d+') + '$')));
+  },
+});
+router.use(adminUserLimiter);
 
 const MAX_PASSWORD_LEN = 128;
 
@@ -56,6 +73,25 @@ function withAvailability(rows, currentDate) {
 /** SQL fragment selecting whether the user is in the Daily Task group. */
 const DAILY_MEMBER_SELECT = `(SELECT COUNT(*) FROM daily_task_members dtm WHERE dtm.user_id = u.id) AS is_daily_task_member`;
 
+/** Task counts include both main tasks (task_assignees/tasks) and daily tasks (daily_tasks). */
+const TASK_COUNT_SELECT = `
+        (SELECT COUNT(*) FROM task_assignees ta JOIN tasks tk ON tk.id = ta.task_id
+          WHERE ta.user_id = u.id AND tk.status NOT IN ('done', 'cancelled'))
+        + (SELECT COUNT(*) FROM daily_tasks dt WHERE dt.user_id = u.id AND dt.status NOT IN ('done', 'cancelled')) AS open_tasks,
+        (SELECT COUNT(*) FROM task_assignees ta JOIN tasks tk ON tk.id = ta.task_id
+          WHERE ta.user_id = u.id AND tk.status = 'done')
+        + (SELECT COUNT(*) FROM daily_tasks dt WHERE dt.user_id = u.id AND dt.status = 'done') AS completed_tasks,
+        (SELECT COUNT(*) FROM task_assignees ta JOIN tasks tk ON tk.id = ta.task_id
+          WHERE ta.user_id = u.id AND tk.status = 'done' AND tk.due_date IS NOT NULL
+          AND tk.completed_at <= tk.due_date || ' 23:59:59')
+        + (SELECT COUNT(*) FROM daily_tasks dt WHERE dt.user_id = u.id AND dt.status = 'done' AND dt.due_date IS NOT NULL
+          AND dt.completed_at <= dt.due_date || ' 23:59:59') AS on_time_tasks,
+        (SELECT COUNT(*) FROM task_assignees ta JOIN tasks tk ON tk.id = ta.task_id
+          WHERE ta.user_id = u.id AND tk.status = 'done' AND tk.due_date IS NOT NULL
+          AND tk.completed_at > tk.due_date || ' 23:59:59')
+        + (SELECT COUNT(*) FROM daily_tasks dt WHERE dt.user_id = u.id AND dt.status = 'done' AND dt.due_date IS NOT NULL
+          AND dt.completed_at > dt.due_date || ' 23:59:59') AS overdue_tasks`;
+
 /**
  * Add/remove a user from the Daily Task group. Returns true when membership
  * changed. Newly added members immediately receive today's tasks.
@@ -92,16 +128,7 @@ router.get('/', (req, res) => {
         rg.name AS role_group_name, rg.slug AS role_group_slug, rg.color AS role_group_color, rg.permissions AS role_group_permissions,
         t.name AS team_name, d.name AS department_name, d.hotline AS department_hotline, d.ext AS department_ext, d.hotline_ext,
         d.manager_name AS department_manager_name, d.manager_ext AS department_manager_ext,
-        (SELECT COUNT(*) FROM task_assignees ta JOIN tasks tk ON tk.id = ta.task_id
-          WHERE ta.user_id = u.id AND tk.status NOT IN ('done', 'cancelled')) AS open_tasks,
-        (SELECT COUNT(*) FROM task_assignees ta JOIN tasks tk ON tk.id = ta.task_id
-          WHERE ta.user_id = u.id AND tk.status = 'done') AS completed_tasks,
-        (SELECT COUNT(*) FROM task_assignees ta JOIN tasks tk ON tk.id = ta.task_id
-          WHERE ta.user_id = u.id AND tk.status = 'done' AND tk.due_date IS NOT NULL
-          AND tk.completed_at <= tk.due_date || ' 23:59:59') AS on_time_tasks,
-        (SELECT COUNT(*) FROM task_assignees ta JOIN tasks tk ON tk.id = ta.task_id
-          WHERE ta.user_id = u.id AND tk.status = 'done' AND tk.due_date IS NOT NULL
-          AND tk.completed_at > tk.due_date || ' 23:59:59') AS overdue_tasks,
+        ${TASK_COUNT_SELECT},
         (SELECT COUNT(*) FROM tasks t2 WHERE t2.created_by = u.id) AS tasks_created,
         ${DAILY_MEMBER_SELECT}
       FROM users u
@@ -128,16 +155,7 @@ router.get('/', (req, res) => {
       d.hotline_ext,
       d.manager_name AS department_manager_name,
       d.manager_ext AS department_manager_ext,
-      (SELECT COUNT(*) FROM task_assignees ta JOIN tasks tk ON tk.id = ta.task_id
-        WHERE ta.user_id = u.id AND tk.status NOT IN ('done', 'cancelled')) AS open_tasks,
-      (SELECT COUNT(*) FROM task_assignees ta JOIN tasks tk ON tk.id = ta.task_id
-        WHERE ta.user_id = u.id AND tk.status = 'done') AS completed_tasks,
-      (SELECT COUNT(*) FROM task_assignees ta JOIN tasks tk ON tk.id = ta.task_id
-        WHERE ta.user_id = u.id AND tk.status = 'done' AND tk.due_date IS NOT NULL
-        AND tk.completed_at <= tk.due_date || ' 23:59:59') AS on_time_tasks,
-      (SELECT COUNT(*) FROM task_assignees ta JOIN tasks tk ON tk.id = ta.task_id
-        WHERE ta.user_id = u.id AND tk.status = 'done' AND tk.due_date IS NOT NULL
-        AND tk.completed_at > tk.due_date || ' 23:59:59') AS overdue_tasks,
+      ${TASK_COUNT_SELECT},
       (SELECT COUNT(*) FROM tasks t2 WHERE t2.created_by = u.id) AS tasks_created,
       ${DAILY_MEMBER_SELECT}
     FROM users u
@@ -202,25 +220,37 @@ router.get('/:id/activity', (req, res) => {
   const u = db.prepare('SELECT id, name, email, role FROM users WHERE id = ?').get(id);
   if (!u) return res.status(404).json({ error: 'User not found' });
 
-  // Assigned open tasks
+  // Assigned open tasks (main + daily)
   const openTasks = db.prepare(`
-    SELECT t.id, t.title, t.priority, t.status, t.due_date, t.created_at
-    FROM tasks t
-    JOIN task_assignees ta ON ta.task_id = t.id
-    WHERE ta.user_id = ? AND t.status NOT IN ('done', 'cancelled')
-    ORDER BY t.priority = 'urgent' DESC, t.due_date ASC, t.created_at DESC
+    SELECT * FROM (
+      SELECT t.id, t.title, t.priority, t.status, t.due_date, t.created_at, 'main' AS source
+      FROM tasks t
+      JOIN task_assignees ta ON ta.task_id = t.id
+      WHERE ta.user_id = ? AND t.status NOT IN ('done', 'cancelled')
+      UNION ALL
+      SELECT dt.id, dt.title, dt.priority, dt.status, dt.due_date, dt.created_at, 'daily' AS source
+      FROM daily_tasks dt
+      WHERE dt.user_id = ? AND dt.status NOT IN ('done', 'cancelled')
+    )
+    ORDER BY CASE priority WHEN 'urgent' THEN 1 WHEN 'high' THEN 2 WHEN 'medium' THEN 3 ELSE 4 END, due_date ASC, created_at DESC
     LIMIT 8
-  `).all(id);
+  `).all(id, id);
 
-  // Recent completed tasks
+  // Recent completed tasks (main + daily)
   const completedTasks = db.prepare(`
-    SELECT t.id, t.title, t.priority, t.status, t.due_date, t.completed_at
-    FROM tasks t
-    JOIN task_assignees ta ON ta.task_id = t.id
-    WHERE ta.user_id = ? AND t.status = 'done'
-    ORDER BY t.completed_at DESC
+    SELECT * FROM (
+      SELECT t.id, t.title, t.priority, t.status, t.due_date, t.completed_at, 'main' AS source
+      FROM tasks t
+      JOIN task_assignees ta ON ta.task_id = t.id
+      WHERE ta.user_id = ? AND t.status = 'done'
+      UNION ALL
+      SELECT dt.id, dt.title, dt.priority, dt.status, dt.due_date, dt.completed_at, 'daily' AS source
+      FROM daily_tasks dt
+      WHERE dt.user_id = ? AND dt.status = 'done'
+    )
+    ORDER BY completed_at DESC
     LIMIT 6
-  `).all(id);
+  `).all(id, id);
 
   // Recent audit logs for this user
   const recentLogs = db.prepare(`
@@ -242,8 +272,10 @@ router.get('/:id/activity', (req, res) => {
 router.get('/workload', requirePermission('users.view', 'dashboard.view'), (req, res) => {
   const rows = db.prepare(`
     SELECT u.id, u.name, u.email, u.avatar, u.role,
-      (SELECT COUNT(*) FROM task_assignees ta JOIN tasks tk ON tk.id = ta.task_id WHERE ta.user_id = u.id AND tk.status NOT IN ('done', 'cancelled')) AS active_tasks,
-      (SELECT COUNT(*) FROM task_assignees ta JOIN tasks tk ON tk.id = ta.task_id WHERE ta.user_id = u.id AND tk.status NOT IN ('done', 'cancelled') AND tk.priority IN ('high', 'urgent', 'critical')) AS high_prio_tasks
+      (SELECT COUNT(*) FROM task_assignees ta JOIN tasks tk ON tk.id = ta.task_id WHERE ta.user_id = u.id AND tk.status NOT IN ('done', 'cancelled'))
+      + (SELECT COUNT(*) FROM daily_tasks dt WHERE dt.user_id = u.id AND dt.status NOT IN ('done', 'cancelled')) AS active_tasks,
+      (SELECT COUNT(*) FROM task_assignees ta JOIN tasks tk ON tk.id = ta.task_id WHERE ta.user_id = u.id AND tk.status NOT IN ('done', 'cancelled') AND tk.priority IN ('high', 'urgent', 'critical'))
+      + (SELECT COUNT(*) FROM daily_tasks dt WHERE dt.user_id = u.id AND dt.status NOT IN ('done', 'cancelled') AND dt.priority IN ('high', 'urgent', 'critical')) AS high_prio_tasks
     FROM users u
     WHERE u.is_active = 1
     ORDER BY active_tasks DESC
@@ -262,16 +294,7 @@ router.get('/:id', (req, res) => {
       d.hotline_ext,
       d.manager_name AS department_manager_name,
       d.manager_ext AS department_manager_ext,
-      (SELECT COUNT(*) FROM task_assignees ta JOIN tasks tk ON tk.id = ta.task_id
-        WHERE ta.user_id = u.id AND tk.status NOT IN ('done', 'cancelled')) AS open_tasks,
-      (SELECT COUNT(*) FROM task_assignees ta JOIN tasks tk ON tk.id = ta.task_id
-        WHERE ta.user_id = u.id AND tk.status = 'done') AS completed_tasks,
-      (SELECT COUNT(*) FROM task_assignees ta JOIN tasks tk ON tk.id = ta.task_id
-        WHERE ta.user_id = u.id AND tk.status = 'done' AND tk.due_date IS NOT NULL
-        AND tk.completed_at <= tk.due_date || ' 23:59:59') AS on_time_tasks,
-      (SELECT COUNT(*) FROM task_assignees ta JOIN tasks tk ON tk.id = ta.task_id
-        WHERE ta.user_id = u.id AND tk.status = 'done' AND tk.due_date IS NOT NULL
-        AND tk.completed_at > tk.due_date || ' 23:59:59') AS overdue_tasks,
+      ${TASK_COUNT_SELECT},
       (SELECT COUNT(*) FROM tasks t2 WHERE t2.created_by = u.id) AS tasks_created,
       ${DAILY_MEMBER_SELECT}
     FROM users u
@@ -497,16 +520,7 @@ router.put('/:id', requirePermission('users.manage'), (req, res) => {
       rg.name AS role_group_name, rg.slug AS role_group_slug, rg.color AS role_group_color, rg.permissions AS role_group_permissions,
       t.name AS team_name,
       d.name AS department_name,
-      (SELECT COUNT(*) FROM task_assignees ta JOIN tasks tk ON tk.id = ta.task_id
-        WHERE ta.user_id = u.id AND tk.status NOT IN ('done', 'cancelled')) AS open_tasks,
-      (SELECT COUNT(*) FROM task_assignees ta JOIN tasks tk ON tk.id = ta.task_id
-        WHERE ta.user_id = u.id AND tk.status = 'done') AS completed_tasks,
-      (SELECT COUNT(*) FROM task_assignees ta JOIN tasks tk ON tk.id = ta.task_id
-        WHERE ta.user_id = u.id AND tk.status = 'done' AND tk.due_date IS NOT NULL
-        AND tk.completed_at <= tk.due_date || ' 23:59:59') AS on_time_tasks,
-      (SELECT COUNT(*) FROM task_assignees ta JOIN tasks tk ON tk.id = ta.task_id
-        WHERE ta.user_id = u.id AND tk.status = 'done' AND tk.due_date IS NOT NULL
-        AND tk.completed_at > tk.due_date || ' 23:59:59') AS overdue_tasks,
+      ${TASK_COUNT_SELECT},
       (SELECT COUNT(*) FROM tasks t2 WHERE t2.created_by = u.id) AS tasks_created,
       ${DAILY_MEMBER_SELECT}
     FROM users u

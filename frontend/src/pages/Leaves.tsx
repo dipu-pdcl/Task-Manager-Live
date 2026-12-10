@@ -23,6 +23,7 @@ import { Avatar, Badge, Modal, ConfirmModal, useToast, Skeleton, EmptyState } fr
 import {
   cx,
   prettyDate,
+  fmtDateTime,
   parseWeekendDays,
   formatWeekendDays,
   formatWeekendDaysFull,
@@ -102,7 +103,7 @@ export default function Leaves() {
   const [ledgerSearchQuery, setLedgerSearchQuery] = useState<string>('');
   const [ledgerBranch, setLedgerBranch] = useState<string>('all');
   const [ledgerEmployee, setLedgerEmployee] = useState<string>('all');
-  const [ledgerSort, setLedgerSort] = useState<'name_asc' | 'annual_bal_desc' | 'annual_bal_asc' | 'used_desc'>('name_asc');
+  const [ledgerSort, setLedgerSort] = useState<'name_asc' | 'annual_bal_desc' | 'annual_bal_asc' | 'used_desc'>('annual_bal_asc');
 
   // Calendar view state
   const [calMonth, setCalMonth] = useState<number>(new Date().getMonth() + 1); // 1-12
@@ -486,7 +487,7 @@ export default function Leaves() {
     setLedgerSearchQuery('');
     setLedgerBranch('all');
     setLedgerEmployee('all');
-    setLedgerSort('name_asc');
+    setLedgerSort('annual_bal_asc');
   };
 
   // Export balance ledger to CSV (respects active branch & employee search filters)
@@ -885,6 +886,10 @@ export default function Leaves() {
                           {prettyDate(app.start_date)}
                           {app.start_date !== app.end_date && ` → ${prettyDate(app.end_date)}`}
                         </span>
+                        <span className="flex items-center gap-1" title="Application submitted time">
+                          <Clock size={12} className="text-ink3" />
+                          Applied: {fmtDateTime(app.created_at)}
+                        </span>
                         {app.department_name && (
                           <span className="flex items-center gap-1">
                             <Building2 size={12} /> {app.department_name}
@@ -1240,7 +1245,7 @@ export default function Leaves() {
                     <th className="p-3 text-center">Assigned Weekend</th>
                     <th className="p-3 text-center">EL (14d)<br /><span className="text-[9px] font-normal lowercase text-ink3">used / rem</span></th>
                     <th className="p-3 text-center">CL (10d)<br /><span className="text-[9px] font-normal lowercase text-ink3">used / rem</span></th>
-                    <th className="p-3 text-center bg-brand/5 text-brand">Annual Quota (24d)<br /><span className="text-[9px] font-normal lowercase">used / rem</span></th>
+                    <th className="p-3 text-center bg-brand/5 text-brand">Available Leave Balance<br /><span className="text-[9px] font-normal lowercase">annual (24 days)</span></th>
                     <th className="p-3 text-center">Sick Leave (14d)<br /><span className="text-[9px] font-normal lowercase text-ink3">used / rem</span></th>
                     <th className="p-3 text-right">Actions</th>
                   </tr>
@@ -1285,7 +1290,8 @@ export default function Leaves() {
                         <span className="text-ink2">{item.balance.cl.approved}d</span> / <b className="text-amber-600 dark:text-amber-400">{item.balance.cl.balance}d</b>
                       </td>
                       <td className="p-3 text-center bg-brand/5">
-                        <span className="text-ink2">{item.balance.annual.approved}d</span> / <b className="text-brand font-extrabold">{item.balance.annual.balance}d</b>
+                        <span className="text-brand font-extrabold text-sm">{item.balance.annual.balance}</span>
+                        <span className="text-[10px] text-ink3 ml-1">days</span>
                       </td>
                       <td className="p-3 text-center">
                         <span className="text-ink2">{item.balance.sl.approved}d</span> / <b className="text-pink-600 dark:text-pink-400">{item.balance.sl.balance}d</b>
@@ -1420,32 +1426,6 @@ export default function Leaves() {
             </select>
           </div>
 
-          {/* Duration Type Selector */}
-          <div>
-            <label className="label">Duration Type</label>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {[
-                { id: 'full_day' as DurationType, label: 'Full Day(s)' },
-                { id: 'half_day_morning' as DurationType, label: '1st Half (0.5d)' },
-                { id: 'half_day_afternoon' as DurationType, label: '2nd Half (0.5d)' },
-              ].map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => handleDurationTypeChange(opt.id)}
-                  className={cx(
-                    'p-2 text-xs rounded-lg border font-semibold transition-all text-center',
-                    applyForm.duration_type === opt.id
-                      ? 'bg-brand text-white border-brand shadow-xs'
-                      : 'bg-card border-line text-ink2 hover:bg-card2 hover:text-ink1'
-                  )}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
           {/* Date Pickers & Days Count */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
@@ -1476,9 +1456,10 @@ export default function Leaves() {
                 type="number"
                 step="0.5"
                 min="0.5"
-                className="input font-bold text-brand text-base"
+                className="input font-bold text-brand text-base bg-card2/60"
                 value={applyForm.days_count}
-                onChange={(e) => setApplyForm((prev) => ({ ...prev, days_count: Math.max(0.5, Number(e.target.value) || 1) }))}
+                readOnly
+                title="Auto-calculated from selected dates and assigned weekend"
               />
             </div>
           </div>
@@ -1704,6 +1685,10 @@ export default function Leaves() {
               <div className="card p-3">
                 <div className="text-ink3 text-[11px]">End Date</div>
                 <div className="font-bold text-sm mt-0.5 text-ink1">{prettyDate(detailTarget.end_date)}</div>
+              </div>
+              <div className="card p-3 sm:col-span-2">
+                <div className="text-ink3 text-[11px]">Applied At</div>
+                <div className="font-bold text-sm mt-0.5 text-ink1">{fmtDateTime(detailTarget.created_at)}</div>
               </div>
             </div>
 

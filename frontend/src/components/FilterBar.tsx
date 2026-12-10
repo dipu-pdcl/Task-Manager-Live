@@ -219,7 +219,7 @@ export function FilterBar({ value, onChange, data, onRefresh, loading }: {
 
       {open && (
         <div className="card p-4 anim-in">
-          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
             <MultiSelect label="Status" options={statusOpts} value={value.status || []} onChange={(v) => set({ status: v })} colorOf={(id) => statusOpts.find((o) => o.id === id)?.color} />
             <MultiSelect label="Priority" options={prioOpts} value={value.priority || []} onChange={(v) => set({ priority: v })} colorOf={(id) => prioOpts.find((o) => o.id === id)?.color} />
             <MultiSelect label="Difficulty" options={diffOpts} value={value.difficulty || []} onChange={(v) => set({ difficulty: v })} />

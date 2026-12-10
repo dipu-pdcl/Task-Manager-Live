@@ -59,8 +59,10 @@ interface MyKpiResponse {
     onTime: number;
     completionRate: number;
     overdue: number;
+    overdueCount?: number;
     penalties: number;
     avgHours: number;
+    breakdown?: KpiRuleBreakdown;
   };
 }
 
@@ -266,6 +268,7 @@ export default function KpiDashboard() {
         {myLoading ? (
           <div className="flex items-center justify-center py-8"><div className="animate-spin w-6 h-6 rounded-full border-2 border-brand border-t-transparent" /></div>
         ) : myKpi ? (
+          <>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <div className="card2 p-4 rounded-xl">
               <div className="text-xs text-ink3 mb-1">Total Points</div>
@@ -283,11 +286,21 @@ export default function KpiDashboard() {
               <div className="text-xs text-ink3 mt-1">{myKpi.completionRate ?? 0}%</div>
             </div>
             <div className="card2 p-4 rounded-xl">
-              <div className="text-xs text-ink3 mb-1">Overdue</div>
-              <div className="text-3xl font-extrabold text-red-500">{myKpi.overdue || 0}</div>
-              <div className="text-xs text-ink3 mt-1">Penalties applied</div>
+              <div className="text-xs text-ink3 mb-1">Penalties</div>
+              <div className="text-3xl font-extrabold text-red-500">-{myKpi.penalties || 0}</div>
+              <div className="text-xs text-ink3 mt-1">{myKpi.overdueCount ?? myKpi.overdue ?? 0} overdue</div>
             </div>
           </div>
+          {myKpi.breakdown && (
+            <div className="mt-4 flex flex-wrap gap-2">
+              {Object.entries(myKpi.breakdown).filter(([, v]) => v !== 0).map(([k, v]) => (
+                <span key={k} className={cx('px-2 py-1 rounded text-xs font-mono', v > 0 ? 'bg-green-500/10 text-green-600' : 'bg-red-500/10 text-red-600')}>
+                  {k.replace(/_/g, ' ')}: {v > 0 ? '+' : ''}{v}
+                </span>
+              ))}
+            </div>
+          )}
+          </>
         ) : (
           <div className="text-center py-8 text-ink3">
             <p>No KPI data available for this period.</p>
@@ -401,6 +414,7 @@ export default function KpiDashboard() {
                   <th className="pb-2 text-center w-20">Bonus</th>
                   <th className="pb-2 text-center w-20">Penalty</th>
                   <th className="pb-2 text-center w-20">Daily</th>
+                  <th className="pb-2 text-center w-20">Daily Miss</th>
                   <th className="pb-2 text-center w-20">Project</th>
                 </tr>
               </thead>
@@ -434,6 +448,7 @@ export default function KpiDashboard() {
                     <td className="py-3 text-center"><BreakdownCell breakdown={u.kpiBreakdown} ruleName="task_bonus" /></td>
                     <td className="py-3 text-center"><BreakdownCell breakdown={u.kpiBreakdown} ruleName="overdue_task" /></td>
                     <td className="py-3 text-center"><BreakdownCell breakdown={u.kpiBreakdown} ruleName="daily_task_complete" /></td>
+                    <td className="py-3 text-center"><BreakdownCell breakdown={u.kpiBreakdown} ruleName="daily_task_overdue" /></td>
                     <td className="py-3 text-center"><BreakdownCell breakdown={u.kpiBreakdown} ruleName="project_task_complete" /></td>
                   </tr>
                 ))}

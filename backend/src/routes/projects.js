@@ -73,6 +73,8 @@ function enrichProject(p, userId, isUserAdmin) {
     wip_count: taskStats?.wip || 0,
     todo_count: taskStats?.todo || 0,
     cancelled_count: taskStats?.cancelled || 0,
+    creator: creator || null,
+    is_member: isMember,
   };
 }
 
