@@ -6,7 +6,11 @@ import fs from 'node:fs';
 const origReadFile = fs.promises.readFile.bind(fs.promises);
 fs.promises.readFile = function (file: unknown, ...args: unknown[]) {
   return origReadFile(file, ...args).catch((err: NodeJS.ErrnoException) => {
-    if (err.code === 'UNKNOWN' && typeof file === 'string' && /(^|[\\/])etc[\\/]os-release[\\/]?$/.test(file)) {
+    // Block path traversal attempts targeting /etc/ on any platform.
+    // On Windows, absolute paths like /etc/passwd resolve to D:\etc\passwd
+    // and throw UNKNOWN instead of ENOENT; normalize to ENOENT so Vite
+    // does not surface them as internal server errors.
+    if (typeof file === 'string' && /(^|[\\/])etc[\\/]/.test(file)) {
       const e = new Error(`ENOENT: no such file or directory, open '${String(file)}'`);
       e.code = 'ENOENT';
       e.errno = -2;
