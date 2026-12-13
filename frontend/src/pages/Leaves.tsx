@@ -641,15 +641,24 @@ export default function Leaves() {
             .leave-calendar-print .font-semibold {
               font-weight: 600 !important;
             }
-            /* Cell layout */
-            .leave-calendar-print .min-h\\[90px\\] {
+            /* Cell layout - allow page breaks between days */
+            .leave-calendar-print .day-cell {
+              page-break-inside: avoid !important;
+              break-inside: avoid !important;
               min-height: 70px !important;
               height: auto !important;
-            }
-            .leave-calendar-print .p-1\\.5,
-            .leave-calendar-print .px-1\\.5,
-            .leave-calendar-print .py-0\\.5 {
               padding: 2px 6px !important;
+            }
+            /* Allow the calendar grid to flow across pages */
+            .leave-calendar-print .grid {
+              display: grid !important;
+              page-break-inside: auto !important;
+              break-inside: auto !important;
+            }
+            /* Header row stays with content */
+            .leave-calendar-print .border-b {
+              page-break-after: auto !important;
+              break-after: auto !important;
             }
             .leave-calendar-print .border-line\\/60 {
               border-color: #d1d5db !important;
@@ -667,12 +676,6 @@ export default function Leaves() {
             .leave-calendar-print .opacity-80,
             .leave-calendar-print .opacity-50 {
               opacity: 1 !important;
-            }
-            .leave-calendar-print .cursor-pointer {
-              cursor: default !important;
-            }
-            .leave-calendar-print .day-cell {
-              page-break-inside: avoid !important;
             }
           }
         `}
@@ -1155,7 +1158,7 @@ export default function Leaves() {
                 <div
                   key={dayNum}
                   className={cx(
-                    'min-h-[90px] rounded-xl p-1.5 border border-line/60 flex flex-col transition-colors',
+                    'day-cell min-h-[90px] rounded-xl p-1.5 border border-line/60 flex flex-col transition-colors',
                     isToday ? 'bg-brand/5 border-brand/40 shadow-sm' : 'bg-card hover:bg-card2/50'
                   )}
                 >
