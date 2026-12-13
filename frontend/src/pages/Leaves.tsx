@@ -1096,7 +1096,7 @@ export default function Leaves() {
       ) : activeTab === 'calendar' ? (
         /* Team Calendar View */
         <div className="card p-5 space-y-4 leave-calendar-print print-visible">
-            <div className="flex items-center justify-between">
+            <div className="print-hidden flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <button
                   className="print-hidden p-1.5 rounded-lg hover:bg-card2 text-ink2"
