@@ -4,7 +4,7 @@ import {
   Search, Check, X, User as UserIcon, Building2, Users as UsersIcon,
   ChevronLeft, ChevronRight, Download, Sparkles,
   HeartPulse, Coffee, CalendarCheck2, ArrowRight, Calendar,
-  RotateCcw
+  RotateCcw, Printer
 } from 'lucide-react';
 import { api } from '../lib/api';
 import type {
@@ -557,11 +557,157 @@ export default function Leaves() {
   const daysInMonth = new Date(selectedYear, calMonth, 0).getDate();
   const firstDayOfWeek = new Date(selectedYear, calMonth - 1, 1).getDay();
 
+  const handlePrintCalendar = () => {
+    window.print();
+  };
+
   return (
     <div className="max-w-[1400px] mx-auto space-y-6">
+      <style>
+        {`
+          @media print {
+            @page {
+              margin: 12mm 10mm;
+              size: A4 landscape;
+            }
+            * {
+              -webkit-print-color-adjust: exact !important;
+              print-color-adjust: exact !important;
+            }
+            body {
+              background: #ffffff !important;
+              -webkit-print-color-adjust: exact !important;
+            }
+            .print-hidden,
+            nav,
+            header,
+            .fixed,
+            .absolute,
+            button,
+            input,
+            select,
+            textarea,
+            [onClick],
+            .cursor-pointer,
+            .dropdown,
+            .modal,
+            .toast,
+            .sidebar,
+            .topbar {
+              display: none !important;
+            }
+            .print-visible {
+              display: block !important;
+            }
+            .leave-calendar-print {
+              display: block !important;
+              width: 100%;
+              background: #ffffff !important;
+            }
+            .leave-calendar-print .card {
+              background: #ffffff !important;
+              border: none !important;
+              box-shadow: none !important;
+              padding: 0 !important;
+              margin: 0 !important;
+            }
+            .leave-calendar-print .grid {
+              display: grid !important;
+            }
+            .leave-calendar-print .flex {
+              display: flex !important;
+            }
+            .leave-calendar-print .space-y-4 > * {
+              display: block !important;
+            }
+            .leave-calendar-print .border {
+              border: 1px solid #d1d5db !important;
+            }
+            .leave-calendar-print .bg-card,
+            .leave-calendar-print .bg-card2,
+            .leave-calendar-print .bg-card2\\/50,
+            .leave-calendar-print .bg-brand\\/5,
+            .leave-calendar-print .bg-brand\\/10 {
+              background: #ffffff !important;
+            }
+            .leave-calendar-print .text-ink1,
+            .leave-calendar-print .text-ink2,
+            .leave-calendar-print .text-ink3 {
+              color: #000000 !important;
+            }
+            .leave-calendar-print .text-brand {
+              color: #2563eb !important;
+            }
+            .leave-calendar-print .bg-blue-500\\/20 {
+              background-color: #dbeafe !important;
+              color: #1d4ed8 !important;
+            }
+            .leave-calendar-print .bg-amber-500\\/20 {
+              background-color: #fef3c7 !important;
+              color: #d97706 !important;
+            }
+            .leave-calendar-print .bg-pink-500\\/20 {
+              background-color: #fce7f3 !important;
+              color: #be185d !important;
+            }
+            .leave-calendar-print .font-bold {
+              font-weight: 700 !important;
+            }
+            .leave-calendar-print .font-semibold {
+              font-weight: 600 !important;
+            }
+            .leave-calendar-print .rounded-xl,
+            .leave-calendar-print .rounded-lg {
+              border-radius: 0 !important;
+            }
+            .leave-calendar-print .min-h\\[90px\\] {
+              min-height: 70px !important;
+              height: auto !important;
+            }
+            .leave-calendar-print .p-1\\.5,
+            .leave-calendar-print .px-1\\.5,
+            .leave-calendar-print .py-0\\.5 {
+              padding: 2px 6px !important;
+            }
+            .leave-calendar-print .border-line\\/60 {
+              border-color: #d1d5db !important;
+            }
+            .leave-calendar-print .bg-line,
+            .leave-calendar-print .border-b,
+            .leave-calendar-print .border-line {
+              border-color: #000000 !important;
+            }
+            .leave-calendar-print .shadow-sm,
+            .leave-calendar-print .shadow {
+              box-shadow: none !important;
+            }
+            .leave-calendar-print .opacity-20,
+            .leave-calendar-print .opacity-70,
+            .leave-calendar-print .opacity-80,
+            .leave-calendar-print .opacity-50 {
+              opacity: 1 !important;
+            }
+            .leave-calendar-print .hover\\:bg-card2\\/50:hover {
+              background: #ffffff !important;
+            }
+            .leave-calendar-print .cursor-pointer {
+              cursor: default !important;
+            }
+            .leave-calendar-print .title,
+            .leave-calendar-print h1,
+            .leave-calendar-print h2,
+            .leave-calendar-print h3 {
+              page-break-after: avoid !important;
+            }
+            .leave-calendar-print .day-cell {
+              page-break-inside: avoid !important;
+            }
+          }
+        `}
+      </style>
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
+        <div className="print-hidden">
           <div className="flex items-center gap-2.5">
             <div className="p-2 rounded-xl bg-brand/10 text-brand">
               <CalendarDays size={24} />
@@ -724,7 +870,7 @@ export default function Leaves() {
       )}
 
       {/* Navigation Tabs and Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-1">
+      <div className="print-hidden flex flex-wrap items-center justify-between gap-3 border-b border-line pb-1">
         <div className="flex items-center gap-1 sm:gap-2">
           <button
             className={cx(
@@ -974,38 +1120,47 @@ export default function Leaves() {
         )
       ) : activeTab === 'calendar' ? (
         /* Team Calendar View */
-        <div className="card p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <button
-                className="p-1.5 rounded-lg hover:bg-card2 text-ink2"
-                onClick={() => setCalMonth((m) => (m === 1 ? 12 : m - 1))}
-              >
-                <ChevronLeft size={18} />
-              </button>
-              <h2 className="text-base font-extrabold">
-                {monthNames[calMonth - 1]} {selectedYear}
-              </h2>
-              <button
-                className="p-1.5 rounded-lg hover:bg-card2 text-ink2"
-                onClick={() => setCalMonth((m) => (m === 12 ? 1 : m + 1))}
-              >
-                <ChevronRight size={18} />
-              </button>
-            </div>
+        <div className="card p-5 space-y-4 leave-calendar-print print-visible">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <button
+                  className="print-hidden p-1.5 rounded-lg hover:bg-card2 text-ink2"
+                  onClick={() => setCalMonth((m) => (m === 1 ? 12 : m - 1))}
+                >
+                  <ChevronLeft size={18} />
+                </button>
+                <h2 className="text-base font-extrabold">
+                  {monthNames[calMonth - 1]} {selectedYear}
+                </h2>
+                <button
+                  className="print-hidden p-1.5 rounded-lg hover:bg-card2 text-ink2"
+                  onClick={() => setCalMonth((m) => (m === 12 ? 1 : m + 1))}
+                >
+                  <ChevronRight size={18} />
+                </button>
+              </div>
 
-            <div className="flex items-center gap-3 text-xs">
-              <span className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-blue-500" /> EL (Earned)
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-amber-500" /> CL (Casual)
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-pink-500" /> SL (Sick)
-              </span>
+              <div className="flex items-center gap-3 text-xs">
+                <span className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-blue-500" /> EL (Earned)
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-amber-500" /> CL (Casual)
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-pink-500" /> SL (Sick)
+                </span>
+              </div>
+
+              <button
+                className="print-hidden btn btn-outline btn-sm flex items-center gap-1.5"
+                onClick={handlePrintCalendar}
+                title="Print this calendar"
+              >
+                <Printer size={14} />
+                <span className="hidden sm:inline">Print</span>
+              </button>
             </div>
-          </div>
 
           <div className="grid grid-cols-7 gap-1 text-center text-xs font-bold text-ink3 border-b border-line pb-2">
             {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
