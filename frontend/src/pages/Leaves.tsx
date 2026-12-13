@@ -576,19 +576,13 @@ export default function Leaves() {
             }
             body {
               background: #ffffff !important;
-              -webkit-print-color-adjust: exact !important;
             }
+            /* Hide UI chrome */
             .print-hidden,
             nav,
             header,
             .fixed,
             .absolute,
-            button,
-            input,
-            select,
-            textarea,
-            [onClick],
-            .cursor-pointer,
             .dropdown,
             .modal,
             .toast,
@@ -596,19 +590,19 @@ export default function Leaves() {
             .topbar {
               display: none !important;
             }
-            .print-visible {
-              display: block !important;
-            }
+            /* Show print-targeted elements */
+            .print-visible,
             .leave-calendar-print {
               display: block !important;
               width: 100%;
               background: #ffffff !important;
             }
+            /* Calendar card styling */
             .leave-calendar-print .card {
               background: #ffffff !important;
-              border: none !important;
+              border: 1px solid #d1d5db !important;
               box-shadow: none !important;
-              padding: 0 !important;
+              padding: 0.5rem !important;
               margin: 0 !important;
             }
             .leave-calendar-print .grid {
@@ -623,21 +617,7 @@ export default function Leaves() {
             .leave-calendar-print .border {
               border: 1px solid #d1d5db !important;
             }
-            .leave-calendar-print .bg-card,
-            .leave-calendar-print .bg-card2,
-            .leave-calendar-print .bg-card2\\/50,
-            .leave-calendar-print .bg-brand\\/5,
-            .leave-calendar-print .bg-brand\\/10 {
-              background: #ffffff !important;
-            }
-            .leave-calendar-print .text-ink1,
-            .leave-calendar-print .text-ink2,
-            .leave-calendar-print .text-ink3 {
-              color: #000000 !important;
-            }
-            .leave-calendar-print .text-brand {
-              color: #2563eb !important;
-            }
+            /* Preserve colors */
             .leave-calendar-print .bg-blue-500\\/20 {
               background-color: #dbeafe !important;
               color: #1d4ed8 !important;
@@ -650,16 +630,18 @@ export default function Leaves() {
               background-color: #fce7f3 !important;
               color: #be185d !important;
             }
+            .leave-calendar-print .text-ink1,
+            .leave-calendar-print .text-ink2,
+            .leave-calendar-print .text-ink3 {
+              color: #000000 !important;
+            }
             .leave-calendar-print .font-bold {
               font-weight: 700 !important;
             }
             .leave-calendar-print .font-semibold {
               font-weight: 600 !important;
             }
-            .leave-calendar-print .rounded-xl,
-            .leave-calendar-print .rounded-lg {
-              border-radius: 0 !important;
-            }
+            /* Cell layout */
             .leave-calendar-print .min-h\\[90px\\] {
               min-height: 70px !important;
               height: auto !important;
@@ -672,7 +654,6 @@ export default function Leaves() {
             .leave-calendar-print .border-line\\/60 {
               border-color: #d1d5db !important;
             }
-            .leave-calendar-print .bg-line,
             .leave-calendar-print .border-b,
             .leave-calendar-print .border-line {
               border-color: #000000 !important;
@@ -687,17 +668,8 @@ export default function Leaves() {
             .leave-calendar-print .opacity-50 {
               opacity: 1 !important;
             }
-            .leave-calendar-print .hover\\:bg-card2\\/50:hover {
-              background: #ffffff !important;
-            }
             .leave-calendar-print .cursor-pointer {
               cursor: default !important;
-            }
-            .leave-calendar-print .title,
-            .leave-calendar-print h1,
-            .leave-calendar-print h2,
-            .leave-calendar-print h3 {
-              page-break-after: avoid !important;
             }
             .leave-calendar-print .day-cell {
               page-break-inside: avoid !important;
