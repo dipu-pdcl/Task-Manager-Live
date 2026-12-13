@@ -1015,7 +1015,7 @@ export default function Leaves() {
 
           <div className="grid grid-cols-7 gap-1.5">
             {Array.from({ length: firstDayOfWeek }).map((_, i) => (
-              <div key={`empty-${i}`} className="min-h-[85px] rounded-lg bg-card2/20 p-1 opacity-20" />
+              <div key={`empty-${i}`} className="min-h-[90px] rounded-lg bg-card2/20 p-1 opacity-20" />
             ))}
 
             {Array.from({ length: daysInMonth }).map((_, i) => {
@@ -1028,7 +1028,7 @@ export default function Leaves() {
                 <div
                   key={dayNum}
                   className={cx(
-                    'min-h-[85px] rounded-xl p-1.5 border border-line/60 flex flex-col justify-between transition-colors',
+                    'min-h-[90px] rounded-xl p-1.5 border border-line/60 flex flex-col transition-colors',
                     isToday ? 'bg-brand/5 border-brand/40 shadow-sm' : 'bg-card hover:bg-card2/50'
                   )}
                 >
@@ -1043,17 +1043,17 @@ export default function Leaves() {
                     )}
                   </div>
 
-                  <div className="space-y-1 mt-1 overflow-y-auto max-h-14 text-[10px]">
+                  <div className="space-y-1 mt-1 text-[9px]">
                     {dayLeaves.map((l) => {
                       const color = l.leave_type === 'EL' ? 'bg-blue-500/20 text-blue-600 dark:text-blue-400' : l.leave_type === 'CL' ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400' : 'bg-pink-500/20 text-pink-600 dark:text-pink-400';
                       return (
                         <div
                           key={l.id}
-                          className={cx('truncate px-1.5 py-0.5 rounded font-semibold cursor-pointer', color)}
+                          className={cx('whitespace-normal px-1.5 py-0.5 rounded font-semibold cursor-pointer leading-none', color)}
                           onClick={() => setDetailTarget(l)}
-                          title={`${l.applicant_name} - ${l.leave_type}`}
+                          title={`${l.applicant_name} - ${l.leave_type} - ${l.reason}`}
                         >
-                          {l.applicant_name?.split(' ')[0]} ({l.leave_type})
+                          <span className="font-semibold">{l.applicant_name}</span> <span className="font-normal opacity-80">({l.leave_type})</span>
                         </div>
                       );
                     })}
