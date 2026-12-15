@@ -25,7 +25,6 @@ export default function TaskDetail() {
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState('details');
   const [comment, setComment] = useState('');
-  const [mentionUsers, setMentionUsers] = useState<number[]>([]);
   const [newCheck, setNewCheck] = useState('');
   const [editOpen, setEditOpen] = useState(false);
   const [delOpen, setDelOpen] = useState(false);
@@ -97,10 +96,9 @@ export default function TaskDetail() {
   const addComment = async () => {
     if (!comment.trim()) return;
     try {
-      const c = await api.post<Comment>(`/tasks/${task.id}/comments`, { content: comment, mentions: mentionUsers });
+      const c = await api.post<Comment>(`/tasks/${task.id}/comments`, { content: comment });
       toast('Comment added');
       setComment('');
-      setMentionUsers([]);
       setTask((t) => t && ({ ...t, comments: [c, ...(t.comments || [])], comments_count: (t.comments_count || 0) + 1 }));
       load();
     } catch (e: any) { toast(e.message, 'error'); }
@@ -412,44 +410,8 @@ export default function TaskDetail() {
                     {(task.comments || []).length === 0 && <p className="text-sm text-ink3 text-center py-4">No comments yet</p>}
                   </div>
                   <div>
-                    <div className="flex items-center gap-2 mb-2">
-                      <span className="label !mb-0">Mention:</span>
-                      <div className="flex flex-wrap gap-1">
-                        {users.filter((u) => u.id !== user?.id).map((u) => {
-                          // A user on approved leave or on their weekend cannot be
-                          // mentioned, so the chip is shown but not clickable.
-                          const blocked = u.availability && !u.availability.available;
-                          return (
-                            <button
-                              key={u.id}
-                              disabled={!!blocked}
-                              title={blocked ? u.availability?.reason : `Mention @${u.name}`}
-                              onClick={() => {
-                                if (blocked) {
-                                  toast(u.availability?.reason || 'This user is unavailable and cannot be mentioned.', 'error');
-                                  return;
-                                }
-                                setMentionUsers((m) => m.includes(u.id) ? m.filter((x) => x !== u.id) : [...m, u.id]);
-                              }}
-                              className={cx(
-                                'chip !py-1',
-                                blocked ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer',
-                                mentionUsers.includes(u.id) && '!bg-brand/15 !border-brand/40 !text-brand'
-                              )}
-                            >
-                              @{u.name.split(' ')[0]}
-                              {blocked && (
-                                <span className="ml-1 text-[9px] font-semibold uppercase">
-                                  {u.availability?.status === 'weekend' ? 'Wknd' : 'Leave'}
-                                </span>
-                              )}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
                     <div className="flex gap-2">
-                      <textarea className="input textarea flex-1" placeholder="Write a comment..." value={comment} onChange={(e) => setComment(e.target.value)} />
+                      <textarea className="input textarea flex-1" placeholder="Write a comment... Type @ to mention a user." value={comment} onChange={(e) => setComment(e.target.value)} />
                       <button className="btn btn-primary self-end" onClick={addComment} disabled={!comment.trim()}><Send size={15} /></button>
                     </div>
                   </div>
