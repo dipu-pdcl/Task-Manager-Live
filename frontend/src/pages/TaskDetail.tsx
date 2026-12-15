@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft, Pencil, Trash2, Paperclip, MessageSquare, ListChecks, History, Users,
@@ -25,6 +25,12 @@ export default function TaskDetail() {
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState('details');
   const [comment, setComment] = useState('');
+  const [mentionOpen, setMentionOpen] = useState(false);
+  const [mentionIndex, setMentionIndex] = useState(0);
+  const [mentionQuery, setMentionQuery] = useState('');
+  const [mentionCursorPos, setMentionCursorPos] = useState(0);
+  const [mentionedUserIds, setMentionedUserIds] = useState<number[]>([]);
+  const commentRef = useRef<HTMLTextAreaElement>(null);
   const [newCheck, setNewCheck] = useState('');
   const [editOpen, setEditOpen] = useState(false);
   const [delOpen, setDelOpen] = useState(false);
@@ -93,12 +99,78 @@ export default function TaskDetail() {
     } catch (e: any) { toast(e.message, 'error'); }
   };
 
+  const mentionableUsers = useMemo(() => {
+    return users
+      .filter((u) => u.id !== user?.id)
+      .filter((u) => u.name.toLowerCase().includes(mentionQuery.toLowerCase()))
+      .slice(0, 10);
+  }, [users, user?.id, mentionQuery]);
+
+  const handleCommentChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    const value = e.target.value;
+    setComment(value);
+
+    const atIndex = value.lastIndexOf('@');
+    if (atIndex !== -1) {
+      const afterAt = value.slice(atIndex + 1);
+      const spaceMatch = afterAt.match(/^[^\s]*/);
+      const query = spaceMatch ? spaceMatch[1] : '';
+
+      setMentionQuery(query);
+      setMentionOpen(true);
+      setMentionIndex(0);
+      setMentionCursorPos(atIndex);
+    } else {
+      setMentionOpen(false);
+    }
+  };
+
+  const handleCommentKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (!mentionOpen) return;
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setMentionIndex((i) => (i + 1) % mentionableUsers.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setMentionIndex((i) => (i - 1 + mentionableUsers.length) % mentionableUsers.length);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const selected = mentionableUsers[mentionIndex];
+      if (selected) selectMention(selected);
+    } else if (e.key === 'Escape') {
+      setMentionOpen(false);
+    }
+  };
+
+  const selectMention = (selectedUser: User) => {
+    const firstName = selectedUser.name.split(' ')[0];
+    const before = comment.slice(0, mentionCursorPos);
+    const after = comment.slice(mentionCursorPos + mentionQuery.length + 1);
+    const newComment = before + `@${firstName} ` + after;
+
+    setComment(newComment);
+    setMentionedUserIds((ids) =>
+      ids.includes(selectedUser.id) ? ids : [...ids, selectedUser.id]
+    );
+    setMentionOpen(false);
+    setMentionQuery('');
+
+    setTimeout(() => {
+      if (commentRef.current) {
+        commentRef.current.focus();
+        commentRef.current.setSelectionRange(newComment.length, newComment.length);
+      }
+    }, 0);
+  };
+
   const addComment = async () => {
     if (!comment.trim()) return;
     try {
-      const c = await api.post<Comment>(`/tasks/${task.id}/comments`, { content: comment });
+      const c = await api.post<Comment>(`/tasks/${task.id}/comments`, { content: comment, mentions: mentionedUserIds });
       toast('Comment added');
       setComment('');
+      setMentionedUserIds([]);
       setTask((t) => t && ({ ...t, comments: [c, ...(t.comments || [])], comments_count: (t.comments_count || 0) + 1 }));
       load();
     } catch (e: any) { toast(e.message, 'error'); }
@@ -410,10 +482,46 @@ export default function TaskDetail() {
                     {(task.comments || []).length === 0 && <p className="text-sm text-ink3 text-center py-4">No comments yet</p>}
                   </div>
                   <div>
-                    <div className="flex gap-2">
-                      <textarea className="input textarea flex-1" placeholder="Write a comment... Type @ to mention a user." value={comment} onChange={(e) => setComment(e.target.value)} />
-                      <button className="btn btn-primary self-end" onClick={addComment} disabled={!comment.trim()}><Send size={15} /></button>
+                    <div className="relative flex-1">
+                      <textarea
+                        ref={commentRef}
+                        className="input textarea flex-1"
+                        placeholder="Write a comment... Type @ to mention a user."
+                        value={comment}
+                        onChange={handleCommentChange}
+                        onKeyDown={handleCommentKeyDown}
+                      />
+                      {mentionOpen && (
+                        <div className="absolute z-50 mt-1 w-64 bg-card border border-line rounded-xl shadow-lg">
+                          {mentionableUsers.map((u: User, idx: number) => {
+                            const blocked = u.availability && !u.availability.available;
+                            return (
+                              <div
+                                key={u.id}
+                                onClick={() => selectMention(u)}
+                                className={cx(
+                                  'px-3 py-2 text-sm cursor-pointer select-none',
+                                  idx === mentionIndex && 'bg-brand/10',
+                                  blocked ? 'opacity-50 cursor-not-allowed' : '',
+                                  mentionedUserIds.includes(u.id) && 'text-brand font-bold'
+                                )}
+                              >
+                                @{u.name.split(' ')[0]}
+                                {blocked && (
+                                  <span className="ml-1 text-[9px] font-semibold uppercase">
+                                    {u.availability?.status === 'weekend' ? 'Wknd' : 'Leave'}
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })}
+                          {mentionableUsers.length === 0 && (
+                            <div className="px-3 py-2 text-sm text-ink3">No users found</div>
+                          )}
+                        </div>
+                      )}
                     </div>
+                    <button className="btn btn-primary self-end" onClick={addComment} disabled={!comment.trim()}><Send size={15} /></button>
                   </div>
                 </div>
               )}
