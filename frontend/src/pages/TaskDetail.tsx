@@ -23,6 +23,7 @@ export default function TaskDetail() {
   const toast = useToast();
   const [task, setTask] = useState<TaskDetail | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [tab, setTab] = useState('details');
   const [comment, setComment] = useState('');
   const [mentionOpen, setMentionOpen] = useState(false);
@@ -53,10 +54,12 @@ export default function TaskDetail() {
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const t = await api.get<TaskDetail>(`/tasks/${id}`);
       setTask(t);
     } catch (e: any) {
+      setLoadError(e.message || 'Failed to load task');
       toast(e.message, 'error');
     } finally {
       setLoading(false);
@@ -69,8 +72,25 @@ export default function TaskDetail() {
     api.get<User[]>('/users', { assignable: 1 }).then(setUsers).catch(() => {});
   }, [load]);
 
+  // MUST stay above the early returns below: calling a hook only after the
+  // loading/not-found guards changes the hook count when the task loads and
+  // crashes the page (React "rendered more hooks than usual").
+  const mentionableUsers = useMemo(() => {
+    const q = (mentionQuery || '').toLowerCase();
+    return users
+      .filter((u) => u.id !== user?.id)
+      .filter((u) => (u.name || '').toLowerCase().includes(q))
+      .slice(0, 10);
+  }, [users, user?.id, mentionQuery]);
+
   if (loading) return <div className="max-w-5xl mx-auto space-y-4"><Skeleton className="h-10 w-64" /><Skeleton className="h-40" /><Skeleton className="h-64" /></div>;
-  if (!task) return <div className="max-w-5xl mx-auto text-center py-20 text-ink2">Task not found</div>;
+  if (!task) return (
+    <div className="max-w-5xl mx-auto text-center py-20">
+      <p className="text-ink2 font-semibold">Task not found</p>
+      {loadError && <p className="text-sm text-ink3 mt-1">{loadError}</p>}
+      <button className="btn btn-ghost btn-sm mt-4" onClick={() => navigate('/tasks')}><ArrowLeft size={15} /> Back to tasks</button>
+    </div>
+  );
 
   const st = statusById(settings, task.status);
   const pr = priorityById(settings, task.priority);
@@ -99,52 +119,56 @@ export default function TaskDetail() {
     } catch (e: any) { toast(e.message, 'error'); }
   };
 
-  const mentionableUsers = useMemo(() => {
-    return users
-      .filter((u) => u.id !== user?.id)
-      .filter((u) => u.name.toLowerCase().includes(mentionQuery.toLowerCase()))
-      .slice(0, 10);
-  }, [users, user?.id, mentionQuery]);
-
   const handleCommentChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const value = e.target.value;
     setComment(value);
 
-    const atIndex = value.lastIndexOf('@');
+    // Only look for '@' before the cursor, and close once a space follows it
+    // (the mention is finished). The query is the text after '@', not index 1
+    // of an uncaptured match (which is undefined and crashed the dropdown).
+    const cursor = e.target.selectionStart ?? value.length;
+    const beforeCursor = value.slice(0, cursor);
+    const atIndex = beforeCursor.lastIndexOf('@');
     if (atIndex !== -1) {
-      const afterAt = value.slice(atIndex + 1);
-      const spaceMatch = afterAt.match(/^[^\s]*/);
-      const query = spaceMatch ? spaceMatch[1] : '';
-
-      setMentionQuery(query);
-      setMentionOpen(true);
-      setMentionIndex(0);
-      setMentionCursorPos(atIndex);
-    } else {
-      setMentionOpen(false);
+      const afterAt = beforeCursor.slice(atIndex + 1);
+      if (!/\s/.test(afterAt)) {
+        setMentionQuery(afterAt);
+        setMentionOpen(true);
+        setMentionIndex(0);
+        setMentionCursorPos(atIndex);
+        return;
+      }
     }
+    setMentionOpen(false);
+    setMentionQuery('');
   };
 
   const handleCommentKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (!mentionOpen) return;
+    const len = mentionableUsers.length;
 
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setMentionIndex((i) => (i + 1) % mentionableUsers.length);
+      if (len) setMentionIndex((i) => (i + 1) % len);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      setMentionIndex((i) => (i - 1 + mentionableUsers.length) % mentionableUsers.length);
+      if (len) setMentionIndex((i) => (i - 1 + len) % len);
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      const selected = mentionableUsers[mentionIndex];
+      const selected = len ? mentionableUsers[mentionIndex % len] : undefined;
       if (selected) selectMention(selected);
     } else if (e.key === 'Escape') {
       setMentionOpen(false);
     }
   };
 
-  const selectMention = (selectedUser: User) => {
-    const firstName = selectedUser.name.split(' ')[0];
+  const selectMention = (selectedUser?: User) => {
+    if (!selectedUser) return;
+    if (selectedUser.availability && !selectedUser.availability.available) {
+      toast(selectedUser.availability.reason || 'This user is unavailable and cannot be mentioned.', 'error');
+      return;
+    }
+    const firstName = (selectedUser.name || '').split(' ')[0];
     const before = comment.slice(0, mentionCursorPos);
     const after = comment.slice(mentionCursorPos + mentionQuery.length + 1);
     const newComment = before + `@${firstName} ` + after;
@@ -501,7 +525,7 @@ export default function TaskDetail() {
                                 onClick={() => selectMention(u)}
                                 className={cx(
                                   'px-3 py-2 text-sm cursor-pointer select-none',
-                                  idx === mentionIndex && 'bg-brand/10',
+                                  idx === (mentionableUsers.length ? mentionIndex % mentionableUsers.length : -1) && 'bg-brand/10',
                                   blocked ? 'opacity-50 cursor-not-allowed' : '',
                                   mentionedUserIds.includes(u.id) && 'text-brand font-bold'
                                 )}

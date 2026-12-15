@@ -151,7 +151,7 @@ router.post('/members', canManage, (req, res) => {
     const r = add.run(u.id, req.user.id);
     if (r.changes > 0) {
       added++;
-      notify(u.id, 'task', 'Added to Daily Task group', 'You will now receive the daily tasks automatically', '/daily-task');
+      if (u.id !== req.user.id) notify(u.id, 'task', 'Added to Daily Task group', 'You will now receive the daily tasks automatically', '/daily-task');
     }
   }
   if (added > 0) {

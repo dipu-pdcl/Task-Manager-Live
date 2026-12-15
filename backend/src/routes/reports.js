@@ -610,16 +610,17 @@ router.get('/export', (req, res) => {
 // KPI LEADERBOARD REPORTS
 // ========================================================================
 
-// Helper: get all KPI data with team/branch info
-function getAllKpiData(period = 'month') {
-  const range = dateRangeFromKey(period);
+// Helper: get all KPI data with team/branch info. `q` carries the custom
+// range (from/to) when period === 'custom', mirroring KpiDashboard.
+function getAllKpiData(period = 'month', q = {}) {
+  const range = dateRangeFromKey(period, period === 'custom' ? { from: q.from ?? q.date_from, to: q.to ?? q.date_to } : null);
   return calculateAllUsersKpi(range.start, range.end);
 }
 
 // Team Ranking
 router.get('/kpi/team-ranking', requirePermission('reports.view', 'reports.export'), (req, res) => {
   const period = req.query.period || 'month';
-  const users = getAllKpiData(period);
+  const users = getAllKpiData(period, req.query);
   
   const teamMap = new Map();
   for (const u of users) {
@@ -645,7 +646,7 @@ router.get('/kpi/team-ranking', requirePermission('reports.view', 'reports.expor
 // Branch Ranking
 router.get('/kpi/branch-ranking', requirePermission('reports.view', 'reports.export'), (req, res) => {
   const period = req.query.period || 'month';
-  const users = getAllKpiData(period);
+  const users = getAllKpiData(period, req.query);
   
   const branchMap = new Map();
   for (const u of users) {
@@ -672,7 +673,7 @@ router.get('/kpi/branch-ranking', requirePermission('reports.view', 'reports.exp
 router.get('/kpi/employee-ranking', requirePermission('reports.view', 'reports.export'), (req, res) => {
   const period = req.query.period || 'month';
   const { team, branch, search } = req.query;
-  const users = getAllKpiData(period);
+  const users = getAllKpiData(period, req.query);
   
   let filtered = users;
   if (team) filtered = filtered.filter(u => u.team_name === team);
@@ -804,7 +805,7 @@ router.get('/kpi/yearly-comparison', requirePermission('reports.view', 'reports.
 // KPI Distribution (for Pie Chart)
 router.get('/kpi/distribution', requirePermission('reports.view', 'reports.export'), (req, res) => {
   const period = req.query.period || 'month';
-  const users = getAllKpiData(period);
+  const users = getAllKpiData(period, req.query);
   
   const config = getKpiConfig();
   const categoryMap = new Map();
@@ -854,7 +855,7 @@ router.get('/kpi/export', requirePermission('reports.export'), (req, res) => {
   let data, filename;
   
   if (type === 'employee') {
-    const users = getAllKpiData(period);
+    const users = getAllKpiData(period, req.query);
     let filtered = users;
     if (team) filtered = filtered.filter(u => u.team_name === team);
     if (branch) filtered = filtered.filter(u => u.department_name === branch);
@@ -878,7 +879,7 @@ router.get('/kpi/export', requirePermission('reports.export'), (req, res) => {
       }));
     filename = `kpi-employee-ranking_${period}_${today()}.${format}`;
   } else if (type === 'team') {
-    const range = dateRangeFromKey(period);
+    const range = dateRangeFromKey(period, period === 'custom' ? { from: req.query.from ?? req.query.date_from, to: req.query.to ?? req.query.date_to } : null);
     const users = calculateAllUsersKpi(range.start, range.end);
     const teamMap = new Map();
     for (const u of users) {
@@ -905,7 +906,7 @@ router.get('/kpi/export', requirePermission('reports.export'), (req, res) => {
       }));
     filename = `kpi-team-ranking_${period}_${today()}.${format}`;
   } else if (type === 'branch') {
-    const range = dateRangeFromKey(period);
+    const range = dateRangeFromKey(period, period === 'custom' ? { from: req.query.from ?? req.query.date_from, to: req.query.to ?? req.query.date_to } : null);
     const users = calculateAllUsersKpi(range.start, range.end);
     const branchMap = new Map();
     for (const u of users) {

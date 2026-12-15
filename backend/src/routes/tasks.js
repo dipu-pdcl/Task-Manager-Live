@@ -444,7 +444,8 @@ router.post('/', requirePermission('tasks.create'), (req, res) => {
     }
     addAssignee.run(taskId, uid, b.status === 'done' ? 100 : (b.progress || 0), b.status);
     const u = db.prepare('SELECT name FROM users WHERE id = ?').get(uid);
-    notify(uid, 'task', 'Task assigned to you', b.title, `/tasks/${taskId}`);
+    // Self-tasks assign the creator to themselves; don't notify about it.
+    if (uid !== req.user.id) notify(uid, 'task', 'Task assigned to you', b.title, `/tasks/${taskId}`);
     logHistory(taskId, req.user.id, 'assignee.add', 'assignee', '', u?.name || '');
   }
   const addCheck = db.prepare('INSERT INTO task_checklist (task_id, title, created_by) VALUES (?, ?, ?)');
@@ -732,7 +733,8 @@ router.put('/:id/assignees/:userId/progress', loadTask, requireTaskWrite, (req, 
   db.prepare('UPDATE tasks SET updated_at = datetime(\'now\',\'+6 hours\') WHERE id = ?').run(id);
   if (p >= 100 && a.status !== 'done') {
     logHistory(id, req.user.id, 'assignee.complete', 'progress', a.progress, 100);
-    notify(db.prepare('SELECT created_by FROM tasks WHERE id=?').get(id).created_by, 'task', 'Assignee completed task', `Progress for task updated`, `/tasks/${id}`);
+    const creatorId = db.prepare('SELECT created_by FROM tasks WHERE id=?').get(id).created_by;
+    if (creatorId !== req.user.id) notify(creatorId, 'task', 'Assignee completed task', `Progress for task updated`, `/tasks/${id}`);
 
     // Record KPI for assignee completion
     try {
@@ -920,7 +922,7 @@ router.post('/:id/approvals', loadTask, requireTaskDetailWrite, (req, res) => {
   const r = db.prepare('INSERT INTO approvals (task_id, requester_id, approver_id, comment) VALUES (?, ?, ?, ?)')
     .run(req.params.id, req.user.id, approver_id, comment || '');
   db.prepare('UPDATE tasks SET approval_status = \'pending\' WHERE id = ?').run(req.params.id);
-  notify(approver_id, 'approval', 'Approval requested', `Your approval is requested for a task`, `/tasks/${req.params.id}`);
+  if (Number(approver_id) !== req.user.id) notify(approver_id, 'approval', 'Approval requested', `Your approval is requested for a task`, `/tasks/${req.params.id}`);
   res.json({ ok: true, id: Number(r.lastInsertRowid) });
 });
 
@@ -934,7 +936,7 @@ router.post('/:id/approvals/:aid', loadTask, requireTaskDetailWrite, (req, res) 
   const pending = db.prepare('SELECT COUNT(*) c FROM approvals WHERE task_id = ? AND status = \'pending\'').get(a.task_id).c;
   db.prepare('UPDATE tasks SET approval_status = ?, updated_at = datetime(\'now\',\'+6 hours\') WHERE id = ?')
     .run(pending ? 'pending' : (status || 'approved'), a.task_id);
-  notify(a.requester_id, 'approval', 'Approval updated', `Your approval request was ${status}`, `/tasks/${a.task_id}`);
+  if (a.requester_id !== req.user.id) notify(a.requester_id, 'approval', 'Approval updated', `Your approval request was ${status}`, `/tasks/${a.task_id}`);
   res.json({ ok: true });
 });
 

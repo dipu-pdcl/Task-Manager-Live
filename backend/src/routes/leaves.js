@@ -521,7 +521,7 @@ router.put('/:id/status', requirePermission('leaves.approve'), (req, res) => {
     `${actionLabel} ${application.days_count} days ${application.leave_type} for ${applicant?.name || 'user'}. Remarks: ${admin_remarks}`
   );
 
-  notify(
+  if (application.user_id !== req.user.id) notify(
     application.user_id,
     status === 'approved' ? 'approval' : 'security',
     `Leave Application ${actionLabel}`,

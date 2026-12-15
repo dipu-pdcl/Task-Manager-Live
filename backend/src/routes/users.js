@@ -380,10 +380,11 @@ router.post('/', requirePermission('users.manage'), (req, res) => {
     db.prepare("UPDATE users SET employee_id = 'EMP' || printf('%03d', id) WHERE id = ?").run(id);
   }
 
-  // Daily Task group tagging from the user panel.
+  // Daily Task group tagging from the user panel. No separate notification
+  // here: the Welcome notification below already tells the new user about
+  // their account, so a second notice at creation is redundant.
   if (req.body?.daily_task_member) {
     setDailyTaskMembership(id, true, req.user.id);
-    notify(id, 'task', 'Added to Daily Task group', 'You will now receive your daily tasks automatically', '/daily-task');
   }
 
   audit(req, 'user.create', 'user', id, `Created user ${trimmedName} (${targetGroup?.name || newRole}) with email ${trimmedEmail}`);

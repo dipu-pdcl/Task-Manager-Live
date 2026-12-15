@@ -75,6 +75,7 @@ const PERIODS = [
   { key: 'quarter', label: 'This Quarter' },
   { key: 'year', label: 'This Year' },
   { key: 'all', label: 'All Time' },
+  { key: 'custom', label: 'Custom Range' },
 ];
 
 const PIE_COLORS = ['#6366f1', '#22c55e', '#f97316', '#3b82f6', '#a855f7', '#eab308', '#ef4444', '#14b8a6', '#ec4899', '#64748b'];
@@ -115,6 +116,8 @@ export default function KpiReports() {
   const toast = useToast();
   const [tab, setTab] = useState('employee');
   const [period, setPeriod] = useState('month');
+  const [customFrom, setCustomFrom] = useState('');
+  const [customTo, setCustomTo] = useState('');
   const [year, setYear] = useState(new Date().getFullYear());
   const [startYear, setStartYear] = useState(new Date().getFullYear() - 2);
   const [endYear, setEndYear] = useState(new Date().getFullYear());
@@ -152,22 +155,27 @@ export default function KpiReports() {
     return employees.map((e) => ({ id: e.id, name: e.name }));
   }, [employees]);
 
+  const customParams = period === 'custom' && customFrom && customTo ? { from: customFrom, to: customTo } : {};
+
   const loadEmployee = useCallback(async () => {
     const res = await api.get<{ period: string; employees: KpiEmployee[] }>('/reports/kpi/employee-ranking', {
-      period, team: filterTeam, branch: filterBranch, search,
+      period, team: filterTeam, branch: filterBranch, search, ...customParams,
     });
     setEmployees(res.employees);
-  }, [period, filterTeam, filterBranch, search]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [period, customFrom, customTo, filterTeam, filterBranch, search]);
 
   const loadTeam = useCallback(async () => {
-    const res = await api.get<{ period: string; teams: KpiGroup[] }>('/reports/kpi/team-ranking', { period });
+    const res = await api.get<{ period: string; teams: KpiGroup[] }>('/reports/kpi/team-ranking', { period, ...customParams });
     setTeams(res.teams);
-  }, [period]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [period, customFrom, customTo]);
 
   const loadBranch = useCallback(async () => {
-    const res = await api.get<{ period: string; branches: KpiGroup[] }>('/reports/kpi/branch-ranking', { period });
+    const res = await api.get<{ period: string; branches: KpiGroup[] }>('/reports/kpi/branch-ranking', { period, ...customParams });
     setBranches(res.branches);
-  }, [period]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [period, customFrom, customTo]);
 
   const loadMonthly = useCallback(async () => {
     const res = await api.get<{ year: number; months: KpiMonth[] }>('/reports/kpi/monthly-trends', {
@@ -184,9 +192,10 @@ export default function KpiReports() {
   }, [startYear, endYear, filterTeam, filterBranch, filterEmployee]);
 
   const loadDistribution = useCallback(async () => {
-    const res = await api.get<{ period: string; distribution: KpiDistribution[] }>('/reports/kpi/distribution', { period });
+    const res = await api.get<{ period: string; distribution: KpiDistribution[] }>('/reports/kpi/distribution', { period, ...customParams });
     setDistribution(res.distribution);
-  }, [period]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [period, customFrom, customTo]);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -224,6 +233,7 @@ export default function KpiReports() {
     params.set('format', format);
     params.set('type', tab === 'distribution' ? 'employee' : tab);
     params.set('period', period);
+    if (period === 'custom' && customFrom && customTo) { params.set('from', customFrom); params.set('to', customTo); }
     if (filterTeam) params.set('team', filterTeam);
     if (filterBranch) params.set('branch', filterBranch);
     if (filterEmployee) params.set('employee', filterEmployee);
@@ -290,6 +300,14 @@ export default function KpiReports() {
           >
             {PERIODS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
           </select>
+          {period === 'custom' && (
+            <>
+              <input type="date" className="input !w-auto text-sm" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} disabled={loading} />
+              <span className="text-ink3 text-sm">to</span>
+              <input type="date" className="input !w-auto text-sm" value={customTo} onChange={(e) => setCustomTo(e.target.value)} disabled={loading} />
+              <button className="btn btn-outline btn-sm" onClick={() => { setCustomFrom(''); setCustomTo(''); setPeriod('month'); }} disabled={loading}>Reset</button>
+            </>
+          )}
           <button
             className="btn btn-outline btn-sm"
             onClick={loadAll}
